@@ -1,0 +1,32 @@
+# 平台配置：事件库分层（该留的留，该进的进 —— 参照 OntoFlow / OntoQL）
+#
+# 产业事件本体是大本体世界里的一个子本体：事件是对象，与产业节点、企业、产品概念、路线图链有关系，可以被推演。
+# 但事件库不是把所有资讯搬进本体：
+#   留在原库   历史事件留在生产侧（态势感知的资讯库 / 事件簇库），不搬、不改、不复制；平台只读连接，每次读取留审计
+#   进入本体   新近事件进入本体：成为 IndustryEvent 对象，落到节点 / 企业 / 概念上，参与分析与推演
+#   跨源查询   同一个对象（节点、企业）上，本体里的实时事件和原库里的历史事件一起查出来，查询方式不变
+#
+# 进入本体的条件（任一满足）：
+#   recent     报道时间在 as_of 之前 hot_window_days 天内
+#   ingest     平台新接入的事件（本来就是新的）
+#   promoted   人工纳入（如要对一条历史事件做推演）
+#   pinned     已有推演结论引用它（结论要能追溯，不随时间退出）
+# 不满足时留在原库；本体里的事件过了窗口且未被固定，退出本体（原库记录仍在，不受影响）。
+
+as_of: '2026-12-01T10:00:00+08:00'   # 当前时点（演示数据的「现在」）；部署时改为实时
+hot_window_days: 120
+
+sources:
+  - key: awareness.corpus
+    label: 态势感知 · 资讯库
+    kind: jsonl
+    path: zhilian-news-graph/tmp/quality_datasets/aligned-v2-20260906-gold-aligned/extraction.jsonl
+    record: article
+    fields: {id: evidence.episode_id, title: evidence.title, content: evidence.content, publish_time: evidence.publish_time, url: evidence.source_url, source: evidence.source_name}
+    note: 真实资讯（gold 对齐语料）；只读，不复制进平台库
+  - key: awareness.clusters
+    label: 态势感知 · 事件簇库
+    kind: cluster_json
+    path: wanglian_platform/data/samples/demo_event_clusters.json
+    record: EventCluster
+    note: 按 EventCluster 结构编写的演示事件（事件虚构，企业来自真实挂接）

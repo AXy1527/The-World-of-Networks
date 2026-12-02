@@ -1,0 +1,442 @@
+"""api.py —— HTTP 服务（标准库 http.server，无第三方依赖）：JSON API + 静态前端 web/
+
+产业事件（该留的留，该进的进）
+  GET  /api/events?tier=all|ontology|source&node=&type=&q=   跨源查询：本体事件 + 原库事件，同一结构
+  GET  /api/events/stats                                     事件库分层：本体事件数、进入原因、原库连接、访问审计
+  GET  /api/events/<id>                                      本体事件：信号、情景、推演结论；或原库事件 SRC:<库>:<编号>（只读、即时识别）
+  POST /api/events/promote {store, record_id}                原库事件纳入本体（原库不动）
+  POST /api/events/<id>/demote                               退出本体（被结论引用的不能退）
+  POST /api/events/sweep {as_of?}                            按时间窗刷新本体事件
+  POST /api/ingest                                           平台接入：{title, content, …} 或 {cluster:{…}} → 进入本体并处理
+  POST /api/events/<id>/plan {magnitude?, duration?, subtype?, concept?}   补参数重建情景
+  POST /api/scenarios/<id>/simulate                          情景推演 → 情景空间
+对象
+  GET  /api/world · /api/nodes/<code>（含跨源事件）· /api/concepts · /api/ontology
+推演
+  POST /api/simulate {concept, engine, magnitude, duration, polarity, subject?, save?}
+  GET  /api/outcomes · /api/outcomes/<id> · POST /api/outcomes/<id>/replay
+项目策划
+  GET  /api/chains                    链列表（现评级、目标、项目数、相关事件）
+  GET  /api/chains/<no>               链图、项目清单、关联事件冲击
+  POST /api/plan/evaluate {chain_no, project_ids?, custom?, shock_outcome?}
+  POST /api/plans（保存方案）· GET /api/plans?chain=
+分析与治理
+  GET  /api/findings · /api/alerts · /api/identity · POST /api/identity/decide
+大模型（未配置密钥时返回 503，平台其余功能照常）
+  GET  /api/llm                          配置状态、调用次数
+  POST /api/events/<id>/extract          对本体事件重新做大模型抽取并重建情景（命中缓存不重复计费）
+  POST /api/outcomes/<id>/explain        推演结果解读（每个要点引用事实编号）
+  POST /api/brief {node?}                态势简报（本体事件 + 推演结论）
+  POST /api/plan/agent {chain_no, shock_outcome?, brief?}   策划智能体：提出并评估 2—3 套方案
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import mimetypes
+import re
+import traceback
+from collections import Counter
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+
+from . import plan as PL
+from . import scenario as SC
+from .llm import LLMError
+from .ontology import governance
+from .reason import brief as BR
+from .reason import planner_agent as PA
+from .platform import Platform, stop_of
+from .store import meta_get
+from .util import ROOT, load_yaml
+
+WEB = ROOT / 'web'
+
+
+class LLMUnavailable(Exception):
+    pass
+
+
+class App:
+    def __init__(self, platform: Platform):
+        self.p = platform
+
+    # ------------------------------------------------ 世界与对象
+    def world(self, q):
+        W, con = self.p.W, self.p.con
+        cnt = lambda t: con.execute(f'SELECT COUNT(*) c FROM {t}').fetchone()['c']
+        tree = []
+        l3f = {}
+        for code, n in W.nodes.items():
+            if n['level'] == 3:
+                fs = W.enterprises_under(code)
+                l3f[code] = (len(fs), sum(1 for f in fs if f['province'] == '浙江省'))
+        for code, n in W.nodes.items():
+            if 1 <= n['level'] <= 3:
+                x = dict(code=code, name=n['name'], level=n['level'], parent=n['parent'])
+                if n['level'] == 3:
+                    x.update(firms=l3f[code][0], firms_zj=l3f[code][1], concepts=sum(len(v) for k, v in W.l4_concepts.items() if k.startswith(code + '.')))
+                tree.append(x)
+        ids = {}
+        for r in con.execute('SELECT relation, status, COUNT(*) c FROM identity WHERE rank=0 GROUP BY relation, status'):
+            ids.setdefault(r['relation'], {})[r['status']] = r['c']
+        schema = load_yaml('world_schema.yaml')
+        return dict(version=W.version, crosswalk=W.crosswalk_version, lianjian=meta_get(con, 'lianjian_version'),
+                    counts=dict(IndustryNode=len(W.nodes), Enterprise=len(W.enterprises), Product=cnt('product'), ProductConcept=len(W.concepts), Dependency=len(W.dependencies),
+                                RoadmapChain=len(W.chains), ChainNode=cnt('chain_node'), Project=cnt('project'), ActionType=len(W.actions),
+                                OntologyEvent=cnt('onto_event'), Outcome=cnt('outcome'), Plan=cnt('plan_record'), Decision=cnt('decision')),
+                    attach_status={r['attach_status']: r['c'] for r in con.execute('SELECT attach_status, COUNT(*) c FROM product GROUP BY attach_status')},
+                    identity=ids, sources=[dict(r) for r in con.execute('SELECT * FROM source ORDER BY name')], tree=tree,
+                    object_types={k: dict(label=v['label'], meaning=v['meaning']) for k, v in schema['object_types'].items()},
+                    relation_types={k: dict(frm=v['from'], to=v['to'], governed=bool(v.get('governed'))) for k, v in schema['relation_types'].items()},
+                    functions={k: v['impl'] for k, v in schema['functions'].items()}, actions=list(W.actions.values()))
+
+    def node(self, code):
+        W = self.p.W
+        n = W.nodes.get(code)
+        if not n:
+            raise KeyError(code)
+        path, cur = [], n
+        while cur:
+            path.insert(0, dict(code=cur['code'], name=cur['name'], level=cur['level']))
+            cur = W.nodes.get(cur['parent'])
+        firms = sorted(((W.enterprises[f], k) for f, k in (W.firms_by_l4.get(code) if n['level'] == 4 else W.firms_by_node.get(code, {})).items()), key=lambda x: -x[1]) if n['level'] >= 4 else \
+            [(f, None) for f in W.enterprises_under(code)]
+        cons = [dict(concept=c, name=W.concepts[c]['name'], **W.concept_anchor[c]) for c in W.l4_concepts.get(code, [])] if n['level'] == 4 else \
+               [dict(concept=c, name=W.concepts[c]['name'], **a) for c, a in W.concept_anchor.items() if a['node'].startswith(code + '.') or a['node'] == code]
+        rmap = []
+        for r in self.p.con.execute("SELECT * FROM identity WHERE relation='node_anchor' AND (to_id=? OR to_id LIKE ?) AND rank=0", ('P:' + code, 'P:' + code + '.%')):
+            key = r['from_id'][2:]
+            ch = W.chains[int(key[1:4])]
+            rmap.append(dict(key=key, chain_no=ch['no'], chain=ch['name'], node=ch['nodes'][int(key[6:])]['short'], score=r['score'], status=r['status']))
+        evs = self.p.events.query('all', node=code)
+        return dict(node=dict(n), path=path, children=[dict(code=c, name=W.nodes[c]['name'], level=W.nodes[c]['level']) for c in W.children.get(code, [])],
+                    firms=[dict(code=f['code'], name=f['name'], province=f['province'], city=f['city'], products=k) for f, k in firms[:300]], firms_total=len(firms),
+                    firms_zj=sum(1 for f, _ in firms if f['province'] == '浙江省'), concepts=cons, roadmap_nodes=rmap[:60],
+                    events=dict(ontology=[e for e in evs if e['tier'] == 'ontology'][:50], source=[e for e in evs if e['tier'] == 'source'][:50],
+                                counts=dict(ontology=sum(1 for e in evs if e['tier'] == 'ontology'), source=sum(1 for e in evs if e['tier'] == 'source'))))
+
+    # ------------------------------------------------ 产业事件
+    def events(self, q):
+        g = lambda k: (q.get(k) or [None])[0]
+        rows = self.p.events.query(g('tier') or 'all', node=g('node'), q=g('q'), etype=g('type'))
+        types = Counter(r['type'] for r in rows)
+        return dict(rows=rows[:400], total=len(rows), types=types.most_common(), as_of=self.p.events.as_of, window_from=self.p.events.window_start())
+
+    def event(self, eid):
+        if eid.startswith('SRC:'):
+            _, key, rid = eid.split(':', 2)
+            d = self.p.events.detail_source(key, rid)
+            return dict(d, id=eid, in_ontology='SIG-' + rid in self.p.events.members())
+        s = self.p.signal(eid)
+        if not s:
+            raise KeyError(eid)
+        sc = self.p.scenario_of(eid)
+        o = self.p.con.execute('SELECT id FROM outcome WHERE scenario_id=? ORDER BY created_at DESC LIMIT 1', (sc['id'],)).fetchone() if sc else None
+        m = self.p.events.members().get(eid) or {}
+        out = self.p.outcome(o['id']) if o else None
+        chains = sorted({x['chain_no'] for x in (out['result']['roadmap_nodes'] if out else [])})
+        return dict(tier='ontology', id=eid, signal=s, scenario=sc, outcome=o['id'] if o else None, stop=stop_of(sc, s, bool(o)) if sc else None,
+                    membership=dict(m, pinned=self.p.events.pinned(eid)), affected_chains=[dict(no=no, name=self.p.W.chains[no]['name']) for no in chains])
+
+    def ingest(self, body):
+        if body.get('cluster'):
+            s = self.p.ingest_cluster(body['cluster'])
+        else:
+            if not (body.get('title') or '').strip():
+                raise ValueError('资讯标题不能为空')
+            a = dict(body, id=body.get('id') or 'manual-' + hashlib.sha1((body['title'] + (body.get('content') or '')).encode()).hexdigest()[:10])
+            s = self.p.ingest_article(a)
+        self.p.process(s['id'])
+        self.p.compute_findings()
+        return self.event(s['id'])
+
+    def replan(self, sid, body):
+        ov = {k: body[k] for k in ('magnitude', 'duration', 'subtype', 'concept') if body.get(k) not in (None, '')}
+        if 'magnitude' in ov:
+            ov['magnitude'] = float(ov['magnitude'])
+        if 'duration' in ov:
+            ov['duration'] = int(ov['duration'])
+        return self.p.plan(sid, ov)
+
+    # ------------------------------------------------ 推演结论
+    def outcomes(self, q):
+        out = []
+        for o in self.p.outcomes():
+            r = o['result']
+            s = self.p.signal(o['signal_ref']['id']) if o.get('signal_ref') else None
+            out.append(dict(id=o['id'], origin=o['origin'], created_at=o['created_at'], request=o['request'], impact_count=r['impact_count'], max_peak=r['max_peak'],
+                            engine_label=r['engine_label'], drops=[f"{c['chain']} {c['rating_now']}→{c['rating_after']}" for c in r['roadmap_chains'] if c['rating_drop'] > 0],
+                            knowledge_status=o['knowledge_status'], staleness=self.p.staleness(o), concept_name=self.p.W.concepts.get(o['request']['concept'], {}).get('name'),
+                            event=dict(id=s['id'], title=s['event']['title']) if s else None,
+                            chains=sorted({x['chain_no'] for x in r['roadmap_nodes']})))
+        return out
+
+    def outcome(self, oid):
+        o = self.p.outcome(oid)
+        if not o:
+            raise KeyError(oid)
+        s = self.p.signal(o['signal_ref']['id']) if o.get('signal_ref') else None
+        chains = sorted({x['chain_no'] for x in o['result']['roadmap_nodes']})
+        return dict(o, staleness=self.p.staleness(o), event=dict(id=s['id'], title=s['event']['title'], type=s['event']['type']) if s else None,
+                    chains=[dict(no=no, name=self.p.W.chains[no]['name'], rating=self.p.W.chains[no]['rating'], target=self.p.W.chains[no]['target']) for no in chains],
+                    concept_name=self.p.W.concepts.get(o['request']['concept'], {}).get('name'))
+
+    # ------------------------------------------------ 项目策划
+    def chains(self, q):
+        W = self.p.W
+        cnt = Counter(r['chain'] for r in self.p.con.execute('SELECT chain FROM project'))
+        hit = {}
+        for o in self.p.outcomes():
+            for x in o['result']['roadmap_nodes']:
+                if x['downgrade'] > 0:
+                    hit.setdefault(x['chain_no'], set()).add(o['id'])
+        out = []
+        for no, c in W.chains.items():
+            ch = self.p.chain_doc(no)
+            out.append(dict(no=no, name=c['name'], board=c['board'], track=c['track'], tier=c['tier'], rating=c['rating'], target=c['target'],
+                            up=PL.R4.index(c['target']) - PL.R4.index(c['rating']) if c['rating'] in PL.R4 and c['target'] in PL.R4 else 0,
+                            score=round(PL.chain_score(ch), 3), gaps=sum(1 for n in c['nodes'] if n['rating'] == '缺位'), nodes=len(c['nodes']),
+                            projects=cnt.get(c['name'], 0), shocks=sorted(hit.get(no, ()))))
+        return out
+
+    def chain(self, no):
+        W = self.p.W
+        c = W.chains.get(no)
+        if not c:
+            raise KeyError(no)
+        ch = self.p.chain_doc(no)
+        sf = PL.shortfall(ch)
+        ps = self.p.projects_of(no)
+        anchors = {}
+        for r in self.p.con.execute("SELECT * FROM identity WHERE relation IN ('node_anchor','node_concept') AND from_id LIKE ? AND rank=0 AND status != 'rejected'", (f'N:C{no:03d}-%',)):
+            k = int(r['from_id'][-2:])
+            a = anchors.setdefault(k, {})
+            if r['relation'] == 'node_anchor':
+                a['platform'] = dict(code=r['to_id'][2:], name=W.nodes[r['to_id'][2:]]['name'], status=r['status'])
+            else:
+                a.setdefault('concepts', []).append(dict(id=r['to_id'][2:], name=W.concepts.get(r['to_id'][2:], {}).get('name')))
+        shocks = []
+        for o in self.p.outcomes():
+            d = [x for x in o['result']['roadmap_nodes'] if x['chain_no'] == no and x['downgrade'] > 0]
+            if d:
+                s = self.p.signal(o['signal_ref']['id']) if o.get('signal_ref') else None
+                shocks.append(dict(outcome=o['id'], title=s['event']['title'] if s else f"工作台：{W.concepts.get(o['request']['concept'], {}).get('name')}",
+                                   nodes=[dict(node=x['node'], name=x['node_name'], downgrade=x['downgrade']) for x in d], fresh=self.p.staleness(o)['fresh']))
+        return dict(no=no, name=c['name'], board=c['board'], track=c['track'], tier=c['tier'], rating=c['rating'], target=c['target'], direction=c['direction'],
+                    score=round(PL.chain_score(ch), 3), shortfall=dict(sf, nodes={str(k): v for k, v in sf['nodes'].items()}),
+                    nodes=[dict(idx=i, name=n['name'], short=n['short'], category=n['category'], share=n['share'], rating=n['rating'] or None, firms=n['firm_list'][:6],
+                                anchor=anchors.get(i), projects=sum(1 for p in ps if p['node'] == i)) for i, n in enumerate(c['nodes'])],
+                    projects=ps, shocks=shocks, plans=self.p.plans(no))
+
+    def plan_evaluate(self, body):
+        no = int(body['chain_no'])
+        return self.p.plan_evaluate(no, body.get('project_ids'), body.get('custom'), body.get('shock_outcome'))
+
+    def plan_save(self, body):
+        no = int(body['chain_no'])
+        ev = self.p.plan_evaluate(no, body.get('project_ids'), body.get('custom'), body.get('shock_outcome'))
+        return self.p.plan_save(dict(chain_no=no, name=body.get('name') or '方案', project_ids=body.get('project_ids'), custom=body.get('custom') or [],
+                                     shock_outcome=body.get('shock_outcome'), result=dict(p_target=ev['p_target'], reached=ev['reached'], years=[{k: y[k] for k in ('year', 'rating', 'score')} for y in ev['years']])))
+
+    # ------------------------------------------------ 大模型
+    def _need(self, use):
+        if not self.p.llm.available:
+            raise LLMUnavailable('未配置大模型：在 config/llm.env 填写 LLM_API_KEY 后重启服务')
+        if not self.p.llm.enabled(use):
+            raise LLMUnavailable(f'大模型功能「{use}」在 config/llm.yaml 中未启用')
+
+    def llm_extract(self, sid):
+        self._need('extract')
+        s = self.p.signal(sid)
+        if not s:
+            raise KeyError(sid)
+        self.p.process(sid)
+        self.p.compute_findings()
+        return self.event(sid)
+
+    def llm_explain(self, oid):
+        self._need('explain')
+        o = self.p.outcome(oid)
+        if not o:
+            raise KeyError(oid)
+        s = self.p.signal(o['signal_ref']['id']) if o.get('signal_ref') else None
+        return BR.explain(self.p.llm, o, s['event']['title'] if s else None)
+
+    def llm_brief(self, body):
+        self._need('brief')
+        node = body.get('node')
+        rows = [r for r in self.p.events.query('ontology', node=node)]
+        outs = self.outcomes({})
+        if node:
+            ids = {r['id'] for r in rows}
+            outs = [o for o in outs if o.get('event') and o['event']['id'] in ids]
+        return BR.brief(self.p.llm, rows, outs, scope=(self.p.W.nodes[node]['name'] if node else '全部本体事件'))
+
+    def llm_planner(self, body):
+        self._need('planner')
+        return PA.run(self.p, self.p.llm, int(body['chain_no']), body.get('shock_outcome'), body.get('brief') or '')
+
+    # ------------------------------------------------ 治理
+    def identity(self, q):
+        rel = (q.get('relation') or ['concept_anchor'])[0]
+        st = (q.get('status') or [''])[0]
+        W = self.p.W
+        rows = [dict(r) for r in self.p.con.execute('SELECT * FROM identity WHERE relation=? ORDER BY from_id, rank', (rel,))]
+        dec = {(r['from_id'], r['to_id']): dict(r) for r in self.p.con.execute('SELECT * FROM decision WHERE relation=?', (rel,))}
+        groups = {}
+        for r in rows:
+            g = groups.setdefault(r['from_id'], dict(from_id=r['from_id'], options=[]))
+            r['decision'] = dec.get((r['from_id'], r['to_id']))
+            code = r['to_id'][2:]
+            r['to_name'] = W.nodes[code]['name'] if r['to_id'].startswith('P:') else W.concepts.get(code, {}).get('name') if r['to_id'].startswith('C:') else W.enterprises.get(code, {}).get('name')
+            g['options'].append(r)
+
+        def name_of(fid):
+            k = fid[2:]
+            if fid.startswith('C:'):
+                return W.concepts[k]['name'], W.concepts[k]['group_name']
+            ch = W.chains[int(k[1:4])]
+            return ch['nodes'][int(k[6:])]['short'], ch['name']
+        out = []
+        for g in groups.values():
+            act = next((o for o in g['options'] if o['rank'] == 0), None)
+            g['status'] = act['status'] if act else 'rejected'
+            g['name'], g['group'] = name_of(g['from_id'])
+            g['roadmap'] = len(W.concept_roadmap.get(g['from_id'][2:], [])) if rel == 'concept_anchor' else None
+            if not st or g['status'] == st or (st == 'decided' and any(o['decision'] for o in g['options'])):
+                out.append(g)
+        if rel == 'concept_anchor':
+            for cid, c in W.concepts.items():
+                if 'C:' + cid not in groups and st in ('', 'unmapped'):
+                    out.append(dict(from_id='C:' + cid, name=c['name'], group=c['group_name'], status='unmapped', options=[], roadmap=len(W.concept_roadmap.get(cid, []))))
+        return dict(relation=rel, version=W.crosswalk_version, rows=out)
+
+    def decide(self, body):
+        before = self.p.W.crosswalk_version
+        with self.p.lock:
+            governance.decide(self.p.con, body['relation'], body['from'], body['to'], body.get('decision'), body.get('by') or 'platform-user', body.get('note') or '')
+            self.p.reload()
+        stale = [o['id'] for o in self.p.outcomes() if not self.p.staleness(o)['fresh']]
+        return dict(crosswalk_before=before, crosswalk_after=self.p.W.crosswalk_version, stale_outcomes=stale)
+
+    def concepts(self, q):
+        W = self.p.W
+        used = {e['upstream'] for e in W.dependencies} | {e['downstream'] for e in W.dependencies}
+        return [dict(id=c, name=x['name'], group=x['group_name'], anchored=c in W.concept_anchor) for c, x in W.concepts.items() if c in used]
+
+    def ontology(self, q):
+        o = SC.ontology()
+        return dict(version=o['version'], subtypes=o['subtypes'], families=o.get('families'),
+                    types=[dict(type=t['awareness_type'], family=t['family'], simulable=t['simulable'], subtype=(t.get('scenario') or {}).get('subtype'),
+                                cues=t.get('direction_cues') or {}, reason=t.get('reason') or t.get('note') or '') for t in o['types']],
+                    store=self.p.events.stats())
+
+    # ------------------------------------------------ 路由
+    def route(self, method, path, q, body):
+        m = lambda pat: re.fullmatch(pat, path)
+        P = self.p
+        if method == 'GET':
+            if path == '/api/world': return self.world(q)
+            if (x := m(r'/api/nodes/([\d.]+)')): return self.node(x.group(1))
+            if path == '/api/events': return self.events(q)
+            if path == '/api/events/stats': return P.events.stats()
+            if (x := m(r'/api/events/(.+)')): return self.event(unquote(x.group(1)))
+            if path == '/api/outcomes': return self.outcomes(q)
+            if (x := m(r'/api/outcomes/([^/]+)')): return self.outcome(unquote(x.group(1)))
+            if path == '/api/chains': return self.chains(q)
+            if (x := m(r'/api/chains/(\d+)')): return self.chain(int(x.group(1)))
+            if path == '/api/plans': return P.plans(int(q['chain'][0]) if q.get('chain') else None)
+            if path == '/api/findings': return P.findings()
+            if path == '/api/alerts': return P.alert_rules()
+            if path == '/api/identity': return self.identity(q)
+            if path == '/api/concepts': return self.concepts(q)
+            if path == '/api/ontology': return self.ontology(q)
+            if path == '/api/health': return dict(ok=True, world=P.W.version)
+            if path == '/api/llm': return P.llm.info()
+        if method == 'POST':
+            if path == '/api/ingest': return self.ingest(body)
+            if (x := m(r'/api/events/([^/]+)/extract')): return self.llm_extract(unquote(x.group(1)))
+            if (x := m(r'/api/outcomes/([^/]+)/explain')): return self.llm_explain(unquote(x.group(1)))
+            if path == '/api/brief': return self.llm_brief(body)
+            if path == '/api/plan/agent': return self.llm_planner(body)
+            if path == '/api/events/promote':
+                r = P.events.promote(body['store'], body['record_id'])
+                P.compute_findings()
+                return self.event(r['id'])
+            if path == '/api/events/sweep':
+                r = P.events.sweep(body.get('as_of'))
+                P.compute_findings()
+                return r
+            if (x := m(r'/api/events/([^/]+)/demote')):
+                r = P.events.demote(unquote(x.group(1)))
+                P.compute_findings()
+                return r
+            if (x := m(r'/api/events/([^/]+)/plan')): return self.replan(unquote(x.group(1)), body)
+            if (x := m(r'/api/scenarios/([^/]+)/simulate')):
+                o = P.simulate_scenario(unquote(x.group(1)))
+                P.compute_findings()
+                return self.outcome(o['id'])
+            if path == '/api/simulate':
+                req = dict(concept=body['concept'], engine=body['engine'], magnitude=float(body['magnitude']), duration=int(body['duration']), polarity=int(body.get('polarity') or -1))
+                if body.get('save'):
+                    o = P.simulate_free(req, body.get('subject'), save=True)
+                    return self.outcome(o['id'])
+                return P.simulate_free(req, body.get('subject'))
+            if (x := m(r'/api/outcomes/([^/]+)/replay')): return P.replay(unquote(x.group(1)))
+            if path == '/api/plan/evaluate': return self.plan_evaluate(body)
+            if path == '/api/plans': return self.plan_save(body)
+            if path == '/api/identity/decide': return self.decide(body)
+            if path == '/api/run': return P.run_corpus()
+        raise KeyError(path)
+
+
+def serve(host='127.0.0.1', port=8780, db=None):
+    app = App(Platform(db))
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, body: bytes, ctype='application/json; charset=utf-8'):
+            self.send_response(code)
+            self.send_header('Content-Type', ctype)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _api(self, method):
+            u = urlparse(self.path)
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                body = json.loads(self.rfile.read(n) or b'{}') if n else {}
+                out = app.route(method, u.path, parse_qs(u.query), body)
+                self._send(200, json.dumps(out, ensure_ascii=False).encode())
+            except LLMUnavailable as e:
+                self._send(503, json.dumps(dict(error=str(e), llm=False), ensure_ascii=False).encode())
+            except LLMError as e:
+                self._send(502, json.dumps(dict(error=f'大模型调用失败：{e}'), ensure_ascii=False).encode())
+            except KeyError as e:
+                self._send(404, json.dumps(dict(error=f'未找到：{e}'), ensure_ascii=False).encode())
+            except ValueError as e:
+                self._send(400, json.dumps(dict(error=str(e)), ensure_ascii=False).encode())
+            except Exception as e:  # noqa: BLE001
+                traceback.print_exc()
+                self._send(500, json.dumps(dict(error=f'{type(e).__name__}: {e}'), ensure_ascii=False).encode())
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            if u.path.startswith('/api/'):
+                return self._api('GET')
+            f = (WEB / (u.path.lstrip('/') or 'index.html')).resolve()
+            if not str(f).startswith(str(WEB.resolve())) or not f.is_file():
+                return self._send(404, b'not found', 'text/plain')
+            self._send(200, f.read_bytes(), (mimetypes.guess_type(f.name)[0] or 'application/octet-stream') + ('; charset=utf-8' if f.suffix in ('.html', '.js', '.css') else ''))
+
+        def do_POST(self):
+            self._api('POST')
+
+    srv = ThreadingHTTPServer((host, port), H)
+    print(f'网链世界平台：http://{host}:{port}/  （世界 {app.p.W.version}）', flush=True)
+    srv.serve_forever()

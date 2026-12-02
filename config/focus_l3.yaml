@@ -1,0 +1,378 @@
+# 平台配置：感知监控范围（平台本体 L3）。初值取自 zhilian-news-graph/configs/industry_focus/full_l3.yaml（2026-12-01 快照）。
+
+# 全量监控环节（平台本体 L3，114 个）
+#
+# 由 first_batch_l3.yaml（22 个）扩围而来。扩围原因：22 个环节只覆盖
+# 269 篇产业资讯中的一部分，页面与简报数据量太少，看不出效果。
+#
+# alignment 字段沿用原文件语义；新增环节统一标 exact（平台本体直接采用）。
+
+version: platform_v1_20261018_full
+source: data/ontology_export/产业链表-official-v1-r1.xlsx
+default_node: "1.1.2"
+
+nodes:
+  - code: "1.1.1"
+    name: AI训练算力芯片
+    alignment: exact
+  - code: "1.1.2"
+    name: AI推理算力芯片
+    alignment: exact
+  - code: "1.1.3"
+    name: AI配套存储与互联芯片
+    alignment: broader
+    note: >-
+      替代原「高带宽内存（HBM）」。HBM 在平台中是本环节下的 L4 节点 1.1.3.1「HBM存储芯片」，没有独立 L3。本环节范围更宽（含闪存、接口、 电源管理等 26 个 L4），且定义明确排除"直接承担模型计算的AI处理器"。 若只关心 HBM，可在环节内按 1.1.3.1 子树过滤。
+  - code: "1.1.4"
+    name: AI芯片基础软件栈
+    alignment: exact
+  - code: "1.1.5"
+    name: 前沿新型AI芯片
+    alignment: exact
+  - code: "1.2.6"
+    name: EDA与半导体IP
+    alignment: added
+    note: >-
+      原清单没有，但 HBM 控制器与 PHY IP（1.2.6.3.2）落在这里。 不纳入会导致 HBM 相关事件出现断点。
+  - code: "1.2.7"
+    name: 晶圆基体材料
+    alignment: exact
+  - code: "1.2.8"
+    name: 光刻与核心工艺材料
+    alignment: exact
+  - code: "1.2.9"
+    name: 制造与抛光材料
+    alignment: exact
+  - code: "1.2.10"
+    name: 先进封装与测试材料
+    alignment: exact
+  - code: "1.2.11"
+    name: 晶圆制造核心设备
+    alignment: exact
+  - code: "1.2.12"
+    name: 先进封装与测试设备
+    alignment: exact
+  - code: "1.2.13"
+    name: 量测与配套设备
+    alignment: exact
+  - code: "1.3.14"
+    name: AI服务器整机
+    alignment: exact
+  - code: "1.3.15"
+    name: AI服务器配套部件
+    alignment: exact
+  - code: "1.3.16"
+    name: AI超节点系统
+    alignment: exact
+  - code: "1.3.17"
+    name: 智算集群系统集成服务
+    alignment: exact
+  - code: "1.4.18"
+    name: 全光互联核心芯片
+    alignment: exact
+  - code: "1.4.19"
+    name: 高速光模块与光互联模组
+    alignment: broader
+    note: >-
+      可插拔光模块与光互联模组；不含共封装形态（见 1.4.20）。
+  - code: "1.4.20"
+    name: 先进封装光互联单元
+    alignment: narrower
+    note: >-
+      原「光互联器件与CPO模组」在平台中被拆成两个环节。CPO、光I/O 芯粒、 共封装光引擎都在本环节，1.4.19 的定义明确将其排除。 两个环节必须同时监控，否则 CPO 类事件会漏掉。
+  - code: "1.4.21"
+    name: 全光组网与算网管控服务
+    alignment: exact
+  - code: "1.5.22"
+    name: 智算机房土建工程
+    alignment: exact
+  - code: "1.5.23"
+    name: 智算供配电与储能系统
+    alignment: added
+    note: >-
+      与液冷同属智算中心基础设施，挂接量 5331 条，是该板块事件主来源。
+  - code: "1.5.24"
+    name: 智算液冷温控系统
+    alignment: renamed
+    note: >-
+      对应原「AIDC液冷系统」。
+  - code: "1.5.25"
+    name: 智算机房布线系统
+    alignment: exact
+  - code: "1.5.26"
+    name: 智算集成与智慧运维系统
+    alignment: exact
+  - code: "1.6.27"
+    name: 基础算力资源服务
+    alignment: exact
+  - code: "1.6.28"
+    name: 算力调度与交易运营
+    alignment: exact
+  - code: "1.6.29"
+    name: 行业算力解决方案服务
+    alignment: exact
+  - code: "1.6.30"
+    name: 算力配套运营支撑服务
+    alignment: exact
+  - code: "2.7.31"
+    name: 通用训练语料库
+    alignment: exact
+  - code: "2.7.32"
+    name: 行业通识数据集
+    alignment: exact
+  - code: "2.7.33"
+    name: 行业专识数据集
+    alignment: exact
+  - code: "2.8.34"
+    name: 公开与公共数据
+    alignment: exact
+  - code: "2.8.35"
+    name: 行业与企业数据
+    alignment: exact
+  - code: "2.8.36"
+    name: 科学与科研数据
+    alignment: exact
+  - code: "2.8.37"
+    name: 具身智能与物理世界数据
+    alignment: exact
+  - code: "2.9.38"
+    name: 数据标注与合成
+    alignment: exact
+  - code: "2.9.39"
+    name: 数据集成治理
+    alignment: exact
+  - code: "2.9.40"
+    name: 数据存储管理
+    alignment: exact
+  - code: "2.9.41"
+    name: 数据安全防护
+    alignment: exact
+  - code: "2.10.42"
+    name: 本体与知识体系建模
+    alignment: exact
+  - code: "2.10.43"
+    name: 知识图谱构建与治理
+    alignment: exact
+  - code: "2.10.44"
+    name: 向量工程与向量知识库
+    alignment: exact
+  - code: "2.10.45"
+    name: RAG知识底座工程
+    alignment: exact
+  - code: "2.10.46"
+    name: 知识存储与检索基础软件
+    alignment: exact
+  - code: "2.11.47"
+    name: 隐私计算与可信流通服务
+    alignment: exact
+  - code: "2.11.48"
+    name: 可信数据空间运营
+    alignment: exact
+  - code: "2.11.49"
+    name: 数据资产化与确权服务
+    alignment: exact
+  - code: "2.11.50"
+    name: 数据交易与数据市场
+    alignment: exact
+  - code: "2.11.51"
+    name: 数据经纪与数据专业服务
+    alignment: exact
+  - code: "2.11.52"
+    name: 跨境数据流通服务
+    alignment: exact
+  - code: "2.12.53"
+    name: 文化大数据应用
+    alignment: exact
+  - code: "2.12.54"
+    name: 工业大数据应用
+    alignment: exact
+  - code: "2.12.55"
+    name: 城市大数据应用
+    alignment: exact
+  - code: "2.12.56"
+    name: 金融大数据应用
+    alignment: exact
+  - code: "2.12.57"
+    name: 交通大数据应用
+    alignment: exact
+  - code: "2.12.58"
+    name: 医疗大数据应用
+    alignment: exact
+  - code: "2.12.59"
+    name: 农业大数据应用
+    alignment: exact
+  - code: "2.12.60"
+    name: 应急大数据应用
+    alignment: exact
+  - code: "3.13.61"
+    name: 模型训练与微调工具
+    alignment: exact
+  - code: "3.13.62"
+    name: 模型优化与压缩工具
+    alignment: exact
+  - code: "3.13.63"
+    name: 推理部署引擎
+    alignment: exact
+  - code: "3.13.64"
+    name: 提示词与上下文工程
+    alignment: exact
+  - code: "3.13.65"
+    name: 应用开发与编排工具
+    alignment: exact
+  - code: "3.13.66"
+    name: 模型评测基准
+    alignment: exact
+  - code: "3.13.67"
+    name: 模型可观测与安全评测工具
+    alignment: exact
+  - code: "3.14.68"
+    name: 语言基础大模型
+    alignment: exact
+  - code: "3.14.69"
+    name: 多模态基础模型
+    alignment: renamed
+    note: >-
+      原「多模态基础大模型」。
+  - code: "3.14.70"
+    name: 物理智能与世界模型
+    alignment: exact
+  - code: "3.14.71"
+    name: 科学基础模型
+    alignment: exact
+  - code: "3.14.72"
+    name: 代码基础模型
+    alignment: renamed
+    note: >-
+      原「代码基础大模型」。
+  - code: "3.15.73"
+    name: 产业发展行业模型
+    alignment: exact
+  - code: "3.15.74"
+    name: 科技创新行业模型
+    alignment: exact
+  - code: "3.15.75"
+    name: 消费提质行业模型
+    alignment: exact
+  - code: "3.15.76"
+    name: 民生服务行业模型
+    alignment: exact
+  - code: "3.15.77"
+    name: 社会治理行业模型
+    alignment: exact
+  - code: "3.16.78"
+    name: 判别预测模型
+    alignment: exact
+  - code: "3.16.79"
+    name: 图谱推理模型
+    alignment: exact
+  - code: "3.16.80"
+    name: 语言理解与知识计算
+    alignment: exact
+  - code: "3.16.81"
+    name: 视觉感知与图像处理
+    alignment: exact
+  - code: "3.16.82"
+    name: 语音识别与声学处理
+    alignment: exact
+  - code: "3.16.83"
+    name: 运动控制与实时优化
+    alignment: exact
+  - code: "3.17.84"
+    name: 智能体系统平台
+    alignment: added
+    note: >-
+      原「具身智能操作系统」在平台中无对应 L3。智能体运行时与平台能力 落在本环节（29 个 L4 / 438 条挂接），是智能体类事件的主要落点。
+  - code: "3.17.85"
+    name: 通用智能体
+    alignment: exact
+  - code: "3.17.86"
+    name: 行业智能体
+    alignment: exact
+  - code: "3.17.87"
+    name: 企业流程智能体
+    alignment: exact
+  - code: "3.18.88"
+    name: MaaS模型即服务
+    alignment: exact
+  - code: "3.18.89"
+    name: 开源模型生态
+    alignment: exact
+  - code: "3.18.90"
+    name: 模型市场与交易
+    alignment: exact
+  - code: "3.18.91"
+    name: 模型安全与可信服务
+    alignment: renamed
+    note: >-
+      原「模型安全与治理」。
+  - code: "4.19.92"
+    name: 智能传感器
+    alignment: exact
+  - code: "4.19.93"
+    name: 端侧AI主控模组
+    alignment: exact
+  - code: "4.19.94"
+    name: 端侧智能连接通信模组
+    alignment: exact
+  - code: "4.19.95"
+    name: 端侧智能显示交互模组
+    alignment: exact
+  - code: "4.20.96"
+    name: 端侧OS内核与适配框架
+    alignment: exact
+  - code: "4.20.97"
+    name: 端侧AI推理引擎
+    alignment: exact
+  - code: "4.20.98"
+    name: 端侧模型轻量化工具链
+    alignment: exact
+  - code: "4.20.99"
+    name: 端侧可信安全软件体系
+    alignment: exact
+  - code: "4.20.100"
+    name: 端侧基础互联协议栈
+    alignment: exact
+  - code: "4.21.101"
+    name: AI手机
+    alignment: exact
+  - code: "4.21.102"
+    name: AI计算机
+    alignment: exact
+  - code: "4.21.103"
+    name: 智能穿戴终端
+    alignment: exact
+  - code: "4.21.104"
+    name: 智能家居终端
+    alignment: exact
+  - code: "4.21.105"
+    name: 智能视听终端
+    alignment: exact
+  - code: "4.22.106"
+    name: 智能机器人
+    alignment: broader
+    note: >-
+      替代原「机器人本体与系统集成」。平台把本体、灵巧手、关节模组、 人形平台等统归本环节（64 个 L4 / 4279 条挂接）。
+  - code: "4.22.107"
+    name: 智能汽车
+    alignment: exact
+  - code: "4.22.108"
+    name: 视觉智能终端
+    alignment: exact
+  - code: "4.22.109"
+    name: 智能无人机
+    alignment: exact
+  - code: "4.22.110"
+    name: 智能工业终端
+    alignment: exact
+  - code: "4.22.111"
+    name: 智能医疗终端
+    alignment: exact
+  - code: "4.23.112"
+    name: 跨终端通用增值服务
+    alignment: exact
+  - code: "4.23.113"
+    name: 跨行业场景化终端解决方案
+    alignment: exact
+  - code: "4.23.114"
+    name: 群智网联运营服务
+    alignment: exact

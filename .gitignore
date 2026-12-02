@@ -1,0 +1,6 @@
+config/llm.env
+data/world.db
+data/world.db-*
+__pycache__/
+*.pyc
+.DS_Store

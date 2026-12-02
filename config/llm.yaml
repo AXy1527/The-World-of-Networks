@@ -1,0 +1,20 @@
+# 平台配置：大模型（OpenAI 兼容 /chat/completions）
+# 模型沿用推演项目 industrial_agentic_rag_web/plan_agent.env.example 的设定：DeepSeek deepseek-chat。
+# 密钥不写在这里：放 config/llm.env（LLM_API_KEY=...），该文件已加入 .gitignore；也可用同名环境变量覆盖。
+#
+# 原则：大模型负责「读懂与判断」，数值由推演引擎计算。
+#   - 大模型的每个抽取结果必须附原文引用，引用在原文里找不到就丢弃（防编造）
+#   - 结果的知识状态记为 I（推断），并标明 source=llm、模型名
+#   - 未配置密钥或调用失败时，自动退回规则，不影响平台运行
+#   - 同一输入的调用结果缓存在 llm_call 表（按提示词 + 模型 + 输入的摘要），重跑不重复计费、结果可复现
+
+base_url: https://api.deepseek.com/v1
+model: deepseek-chat     # 可被 config/llm.env 的 LLM_MODEL 覆盖（当前用 deepseek-v4-flash）
+temperature: 0
+timeout_s: 90
+max_tokens: 4000   # 推理模型（如 deepseek-v4-flash）先输出思考再输出答案，上限过小会只剩思考、答案为空
+uses:            # 各处是否启用（未配置密钥时全部视为关闭）
+  extract: true      # 感知：事件抽取（类型 / 主体 / 客体 / 方向 / 强度 / 持续期）
+  planner: true      # 推演：策划智能体（工具调用）
+  explain: true      # 推演：影响结果解读
+  brief: true        # 分析：态势简报

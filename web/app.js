@@ -1,0 +1,561 @@
+/* =====================================================================
+ * app.js —— 网链世界平台前端（只调本平台 /api/*）
+ *
+ * 两条主线：
+ *   事件 → 影响：事件库浏览（本体实时事件 + 原库历史事件，跨源同一列表）→ 事件详情 → 推演影响 → 波及的产业链 → 项目策划
+ *   项目 → 方案：项目策划（链图 + 原清单项目）→ 关掉 / 替换 / 新增项目 → 与原清单、不行动对比；可叠加事件冲击
+ * ===================================================================== */
+(function () {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const f3 = (x) => (x == null ? '—' : Number(x).toFixed(3));
+  const f2 = (x) => (x == null ? '—' : Number(x).toFixed(2));
+  const pct = (x) => (x == null ? '—' : Math.round(x * 100) + '%');
+  const n0 = (x) => Number(x || 0).toLocaleString('zh-CN');
+  const day = (s) => String(s || '').slice(0, 10);
+  const toast = (t) => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2800); };
+  async function api(path, body) {
+    const r = await fetch('/api' + path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    return j;
+  }
+  const R5 = ['缺位', '薄弱', '一般', '较强', '领先'];
+  const CATS = ['材料构成', '生产设备', '设计软件与工具', '供给配套', '组件构成', '重点产品', '系统集成', '部署应用', '服务交付', '数据供给', '技术赋能'];
+  const SEG = (c) => (CATS.indexOf(c) < 4 ? '上游' : CATS.indexOf(c) < 7 ? '中游' : '下游');
+  const ENGINES = [['S1', 'supply_cut', '供给中断', -1], ['S3', 'supply_cut', '产能收缩', -1], ['S2', 'capacity_expand', '产能扩张', 1], ['D1', 'demand_shift', '需求扩张', 1],
+    ['D2', 'demand_shift', '需求收缩', -1], ['T1', 'tech_substitution', '技术替代', 1], ['P1', 'policy_support', '政策扶持', 1], ['L1', 'firm_migration', '产能迁移', -1]];
+
+  const S = { view: 'events', ev: { tier: 'all', type: '', q: '', sel: null }, node: '4.22.106', out: null, what: null, pl: null, cache: {}, replay: null, gov: 'candidate' };
+  const cache = async (k, f) => (S.cache[k] = S.cache[k] || (await f()));
+  const invalidate = (...ks) => { if (!ks.length) S.cache = {}; else ks.forEach((k) => delete S.cache[k]); };
+
+  /* ---------- 大模型 ---------- */
+  const llmInfo = () => cache('llm', () => api('/llm'));
+  const aiTag = '<span class="pill ai">AI</span>';
+  const llmOff = (what) => `<div class="note">${what}需要大模型。在 <span class="mono">config/llm.env</span> 填写 <span class="mono">LLM_API_KEY</span>（DeepSeek）后重启服务即可使用；未配置时平台按规则运行。</div>`;
+  function llmBlock(L) {
+    if (!L) return '';
+    if (L.error) return `<div class="note neg" style="margin-top:10px">大模型抽取失败，已按规则处理：${esc(L.error)}</div>`;
+    const F = L.fields || {}, lab = { event_type: '类型', subject: '主体', object: '客体', direction: '方向', concept: '产品概念', magnitude: '强度', duration: '持续（月）' };
+    return `<div class="ai-box"><div class="row" style="margin-bottom:6px">${aiTag}<b class="sm">大模型抽取</b><span class="muted xs">${esc(L.model || '')} · 每项附原文引用，知识状态 I</span></div>
+      ${L.rationale ? `<div class="sm" style="margin-bottom:6px">${esc(L.rationale)}</div>` : ''}
+      <div class="kv">${Object.entries(F).map(([k, v]) => `<span>${lab[k] || k}</span><span><b>${esc(v.value)}</b> <span class="muted xs">「${esc(v.quote)}」</span></span>`).join('')}</div>
+      ${(L.dropped || []).length ? `<div class="muted xs" style="margin-top:6px">已丢弃（引用对不上原文）：${L.dropped.map(esc).join('；')}</div>` : ''}</div>`;
+  }
+
+  /* ---------- 小部件 ---------- */
+  const head = (c, ey, h, p, act) => `<div class="ph"><div><div class="ey" style="--c:${c}">${ey}</div><h1>${h}</h1>${p ? `<p>${p}</p>` : ''}</div>${act ? `<div class="act">${act}</div>` : ''}</div>`;
+  const kpi = (c, k, v, d) => `<div class="kpi" style="--c:${c}"><div class="k">${k}</div><div class="v">${v}</div>${d ? `<div class="d">${d}</div>` : ''}</div>`;
+  const rt = (r) => `<span class="rt ${esc(r || '无')}">${esc(r || '—')}</span>`;
+  const stPill = (s) => ({ exact: '<span class="pill ok">一致</span>', confirmed: '<span class="pill ok">已确认</span>', candidate: '<span class="pill warn">候选</span>', manual: '<span class="pill sim">人工</span>',
+    rejected: '<span class="pill neg">已驳回</span>', unmapped: '<span class="pill">未对照</span>' }[s] || `<span class="pill">${esc(s)}</span>`);
+  const ksPill = (k) => ({ F: '<span class="pill ok">F 事实</span>', C: '<span class="pill acc">C 计算</span>', I: '<span class="pill warn">I 推断</span>', H: '<span class="pill neg">H 假设</span>' }[k] || esc(k));
+  const fresh = (st) => (st.fresh ? '<span class="pill ok"><i class="d"></i>当前有效</span>' : `<span class="pill neg" title="${esc(st.reasons.join('；'))}"><i class="d"></i>已过期</span>`);
+  const tierPill = (r) => (r.tier === 'ontology' ? `<span class="pill acc"><i class="d"></i>本体</span>` : '<span class="pill line">原库</span>');
+  const stopPill = (s) => (!s ? '' : s === '已推演' ? '<span class="pill sim">已推演</span>' : /不可推演/.test(s) ? '<span class="pill">只作监测</span>' : `<span class="pill warn">${esc(s.split('：')[1] || s)}</span>`);
+  const REASON = { recent: '新近（时间窗内）', ingest: '平台接入', promoted: '人工纳入', pinned: '结论引用' };
+  const seg = (name, items, cur) => `<div class="seg">${items.map(([k, l, c]) => `<button data-seg="${name}" data-val="${esc(k)}" class="${k === cur ? 'on' : ''}">${l}${c != null ? `<span class="c">${c}</span>` : ''}</button>`).join('')}</div>`;
+
+  /* =================================================================== 事件库 */
+  async function vEvents() {
+    const E = S.ev;
+    const qs = new URLSearchParams({ tier: E.tier }); if (E.type) qs.set('type', E.type); if (E.q) qs.set('q', E.q);
+    const [d, all, st] = await Promise.all([api('/events?' + qs), cache('evAll', () => api('/events?tier=all')), cache('evStats', () => api('/events/stats'))]);
+    const cnt = (t) => all.rows.filter((r) => t === 'all' || r.tier === t).length;
+    const sel = E.sel && (d.rows.find((r) => r.id === E.sel) || all.rows.find((r) => r.id === E.sel)) ? E.sel : d.rows[0] && d.rows[0].id;
+    E.sel = sel;
+    const det = sel ? await api('/events/' + encodeURIComponent(sel)) : null;
+    await llmInfo();
+    return head('var(--event)', '态势感知 · 产业事件库', '事件库',
+      `新近事件进入本体，落到产业节点、企业和产品概念上，可以直接推演；历史事件留在态势感知的原库，平台只读、不搬走。两类事件在这里一起查。当前时点 ${day(st.as_of)}，近 ${st.window_days} 天（${st.window_from} 起）的事件进入本体。`,
+      `<button class="btn" data-v="ontology">事件本体与分层</button><button class="btn ev" data-open-ingest="1">＋ 接入事件</button>`) +
+      (S.ingestOpen ? ingestCard() : '') +
+      `<div class="row" style="margin-bottom:14px">${seg('evTier', [['all', '全部', cnt('all')], ['ontology', '本体 · 实时', cnt('ontology')], ['source', '原库 · 历史', cnt('source')]], E.tier)}
+        <select id="evType" style="width:150px"><option value="">全部事件类型</option>${all.types.map(([t, n]) => `<option value="${esc(t)}" ${t === E.type ? 'selected' : ''}>${esc(t)}（${n}）</option>`).join('')}</select>
+        <div class="search" style="width:260px"><input type="search" id="evQ" placeholder="搜索标题或主体" value="${esc(E.q)}" /></div>
+        <span class="sp"></span><span class="muted sm">${d.total} 条</span></div>
+      <div class="split">
+        <div class="ev-list">${d.rows.map(evCard).join('') || '<div class="card empty">没有符合条件的事件</div>'}</div>
+        <div class="sticky">${det ? (det.tier === 'ontology' ? evDetail(det) : srcDetail(det)) : ''}</div></div>`;
+  }
+  function evCard(r) {
+    const nodes = r.nodes.filter((n) => n.level >= 3).slice(0, 3);
+    return `<div class="evc ${r.tier === 'source' ? 'source' : ''} ${r.id === S.ev.sel ? 'cur' : ''}" data-ev="${esc(r.id)}">
+      <div class="st">${r.tier === 'ontology' ? stopPill(r.stop) : '<span class="pill line">原库</span>'}</div>
+      <div class="t">${esc(r.title)}</div>
+      <div class="m"><span class="pill ev">${esc(r.type)}</span><span class="tn">${day(r.reported_at)}</span>${r.source ? `<span>${esc(r.source)}</span>` : ''}${r.record === 'EventCluster' ? '<span class="pill sim">事件簇</span>' : ''}${r.subject ? `<span>主体 ${esc(r.subject)}</span>` : ''}</div>
+      ${nodes.length ? `<div class="n">${nodes.map((n) => `<span class="chip">${esc(n.name)}</span>`).join('')}</div>` : r.binding === 'unbound' ? '<div class="m">未落到世界里的对象</div>' : ''}</div>`;
+  }
+  function ingestCard() {
+    return `<div class="card fade" style="margin-bottom:16px"><h3>接入一条事件<small>模拟态势感知推送；平台新接入的事件直接进入本体，并立即走完识别 → 情景 → 推演</small><span class="r"><a data-close-ingest="1">收起</a></span></h3>
+      <div class="grid" style="grid-template-columns:2fr 1fr 1fr;gap:10px"><input type="text" id="inTitle" placeholder="标题，如：宁波某伺服电机厂火灾停产两个月" /><input type="text" id="inSource" placeholder="来源（可选）" /><input type="text" id="inTime" placeholder="发布时间（可选）" /></div>
+      <textarea id="inBody" rows="3" style="width:100%;margin-top:10px" placeholder="正文：写明发生了什么、影响多大、持续多久"></textarea>
+      <div class="row" style="margin-top:10px"><button class="btn ev" data-ingest="1">接入并处理</button><span class="muted sm">示例：宁波一家机器人伺服电机工厂发生火灾，伺服电机产线停产，预计停产两个月。</span></div></div>`;
+  }
+  function pipe(det) {
+    const s = det.signal, sc = det.scenario, b = s.object_binding, m = sc.mapping, a = sc.anchor, P = sc.params;
+    const noSim = m.simulable === 'no';
+    const step = (i, t, body, state) => `<div class="${state || ''}"><b><i>${state === 'stop' ? '!' : i}</i>${t}</b>${body}</div>`;
+    return `<div class="pipe">
+      ${step(1, '对象识别', b.platform_nodes.length ? b.platform_nodes.slice(0, 2).map((n) => `<div><a data-node="${esc(n.code)}">${esc(n.name)}</a></div>`).join('') + `<div class="muted xs">${b.platform_nodes.length} 个节点 · ${b.enterprises.length} 家企业</div>` : `<div class="muted">${b.is_digest ? '汇编稿，不挂接' : '没有命中'}</div>`, b.status === 'unbound' ? 'stop' : '')}
+      ${step(2, '事件本体', `<div>${esc(m.type)}</div><div class="muted xs">${noSim ? '不沿产业链传导' : m.subtype ? esc(m.subtype + ' ' + (m.subtype_label || '')) + (m.cue ? ' · 「' + esc(m.cue) + '」' : '') : '方向待判定'}</div>`, noSim ? 'stop' : !m.subtype ? 'stop' : '')}
+      ${step(3, '锚点', a.concept ? `<div>${esc(a.concept_name)}</div><div>${stPill(a.status)}</div>` : '<div class="muted">落不到依赖图</div>', noSim ? 'skip' : a.concept ? '' : 'stop')}
+      ${step(4, '参数', `<div>强度 ${P.magnitude.value == null ? '<span class="pill neg">缺</span>' : esc(P.magnitude.value)}</div><div>持续 ${P.duration.value == null ? '<span class="pill neg">缺</span>' : esc(P.duration.value) + ' 月'}</div>`, noSim ? 'skip' : P.magnitude.value == null || P.duration.value == null ? 'stop' : '')}
+      ${step(5, '推演', det.outcome ? '<div>已完成</div><div class="muted xs">结论存在情景空间</div>' : '<div class="muted">未推演</div>', noSim ? 'skip' : det.outcome ? '' : 'skip')}</div>`;
+  }
+  function evDetail(det) {
+    det.llm_on = S.cache.llm && S.cache.llm.configured;
+    const s = det.signal, sc = det.scenario, m = det.membership || {}, ev = s.event;
+    const noSim = sc.mapping.simulable === 'no', P = sc.params;
+    const cta = det.outcome
+      ? `<div class="cta"><div class="tx"><b>影响推演已完成</b>波及 ${det.affected_chains.length} 条路线图产业链${det.affected_chains.length ? '：' + det.affected_chains.map((c) => esc(c.name.replace('产业链', ''))).join('、') : ''}。可以调参数做假设分析，或在项目策划里测试应对方案。</div><button class="btn sim" data-open-out="${esc(det.outcome)}">查看影响 →</button></div>`
+      : noSim ? `<div class="note acc">「${esc(ev.type)}」类事件没有沿产业链传导的机制，只进入监测与对象画像，不做影响推演。</div>`
+      : `<div class="cta"><div class="tx"><b>推演这个事件的影响</b>${sc.readiness.blocking.map(esc).join('；')}。补齐后即可推演（人工补充的参数记为「假设」）。</div></div>
+         <div class="row" style="margin-top:10px">
+           <label class="f">产品概念<input type="text" id="ovConcept" value="${esc(sc.anchor.concept || '')}" placeholder="如 D0605" style="width:96px" /></label>
+           <label class="f">情景<select id="ovSub" style="width:120px">${ENGINES.map((x) => `<option value="${x[0]}" ${x[0] === (sc.mapping.subtype || 'S1') ? 'selected' : ''}>${x[0]} ${x[2]}</option>`).join('')}</select></label>
+           <label class="f">强度<input type="number" id="ovMag" min="0.05" max="1" step="0.05" value="${P.magnitude.value == null ? 0.5 : P.magnitude.value}" style="width:80px" /></label>
+           <label class="f">持续（月）<input type="number" id="ovDur" min="1" max="24" value="${P.duration.value == null ? 3 : P.duration.value}" style="width:80px" /></label>
+           <button class="btn sim" style="align-self:end" data-replan="${esc(s.id)}">推演影响</button></div>`;
+    return `<div class="card fade">
+      <div class="dt-h"><div class="row">${tierPill({ tier: 'ontology' })}<span class="pill ev">${esc(ev.type)}</span>${ksPill(s.knowledge_status)}<span class="muted sm">进入本体：${esc(REASON[m.reason] || m.reason || '—')}${m.pinned ? ' · 被结论引用' : ''}</span></div>
+        <h2>${esc(ev.title)}</h2>
+        <div class="kv"><span>发生 / 报道</span><span class="tn">${day(ev.occurred_at) || '—'} / ${day(ev.reported_at) || '—'}</span>
+          <span>主体</span><span>${esc(ev.subject || '—')}${ev.object ? ' · 客体 ' + esc(ev.object) : ''}</span>
+          <span>涉及企业</span><span>${s.object_binding.enterprises.slice(0, 6).map((e) => `<span class="chip">${esc(e.name)}${e.role === 'subject' ? ' · 主体' : ''}</span>`).join('') || '—'}</span>
+          <span>来源</span><span class="sm">${esc(s.source.record)} · ${esc(m.source_key || '')} · 复核 ${esc(s.source.review_status)}</span></div></div>
+      ${pipe(det)}
+      <div class="quote">${esc(s.evidence[0].quote)}${s.evidence[0].url ? ` <a href="${esc(s.evidence[0].url)}" target="_blank" rel="noopener">原文</a>` : ''}</div>
+      ${s.evidence.length > 1 ? `<div class="muted xs" style="margin-top:6px">另有 ${s.evidence.length - 1} 条报道：${s.evidence.slice(1, 3).map((e) => esc(e.source || e.title)).join('、')}</div>` : ''}
+      <div class="hr"></div>${cta}
+      ${!noSim && sc.readiness.warnings.length ? `<div class="muted xs" style="margin-top:10px">口径：${sc.readiness.warnings.map(esc).join('；')}</div>` : ''}
+      ${llmBlock(sc.llm)}
+      ${det.llm_on && !sc.llm ? `<div class="row" style="margin-top:10px"><button class="btn ai sm" data-extract="${esc(s.id)}">${aiTag} 用大模型重新抽取</button></div>` : ''}
+      ${m.reason && m.reason !== 'ingest' && !m.pinned ? `<div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn ghost sm" data-demote="${esc(s.id)}">退出本体（原库记录不受影响）</button></div>` : ''}</div>`;
+  }
+  function srcDetail(d) {
+    const r = d.record, b = d.binding;
+    return `<div class="card fade">
+      <div class="dt-h"><div class="row"><span class="pill line">原库 · ${esc(d.store_label)}</span><span class="pill ev">${esc(d.type)}</span><span class="muted sm">只读</span></div>
+        <h2>${esc(r.title)}</h2>
+        <div class="kv"><span>报道时间</span><span class="tn">${day(r.publish_time)}</span><span>来源</span><span>${esc(r.source || '—')}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener">原文</a>` : ''}</span>
+          <span>可能涉及</span><span>${b.platform_nodes.slice(0, 4).map((n) => `<a class="chip" data-node="${esc(n.code)}">${esc(n.name)}</a>`).join('') || '<span class="muted">未识别到对象</span>'}</span>
+          <span>企业</span><span>${b.enterprises.slice(0, 5).map((e) => `<span class="chip">${esc(e.name)}</span>`).join('') || '—'}</span></div></div>
+      <div class="quote" style="max-height:220px;overflow:auto">${esc((r.content || '').slice(0, 600))}${(r.content || '').length > 600 ? '…' : ''}</div>
+      <div class="hr"></div>
+      <div class="cta ev"><div class="tx"><b>这是一条历史事件，留在原库</b>平台只读，上面的对象是即时识别、不落库。要对它做推演或长期跟踪，先纳入本体——原库记录不动，纳入后成为本体里的事件对象。</div>
+        ${d.in_ontology ? '<span class="pill acc">已在本体</span>' : `<button class="btn ev" data-promote="${esc(d.store)}|${esc(r.id)}">纳入本体</button>`}</div></div>`;
+  }
+
+  /* =================================================================== 对象画像 */
+  async function vObject() {
+    const d = await api('/nodes/' + S.node), n = d.node, ev = d.events;
+    const chains = [...new Map(d.roadmap_nodes.map((x) => [x.chain_no, x])).values()];
+    return `<div class="crumb">${d.path.map((p) => `<span><a data-node="${esc(p.code)}">${esc(p.name)}</a></span>`).join('')}</div>` +
+      head('var(--accent)', '对象画像 · ' + esc(n.code) + ' · L' + n.level, esc(n.name), n.definition ? esc(n.definition) : '', '') +
+      `<div class="grid g4">${kpi('var(--event)', '本体事件 · 实时', ev.counts.ontology, '原库历史事件 ' + ev.counts.source + ' 条')}${kpi('var(--accent)', '挂接企业', n0(d.firms_total), '浙江 ' + n0(d.firms_zj) + ' 家 · 待复核')}
+        ${kpi('var(--sim)', '可推演的产品概念', d.concepts.length, d.concepts.length ? '可作为冲击锚点' : '没有对照到依赖图')}${kpi('var(--plan)', '路线图链内节点', d.roadmap_nodes.length, chains.length ? chains.length + ' 条链可做项目策划' : '')}</div>
+      <div class="split-r" style="margin-top:16px"><div class="stack">
+        <div class="card"><h3>这个对象上的事件<small>跨源查询：本体里的实时事件与原库里的历史事件</small></h3>
+          ${ev.ontology.length ? `<div class="sec-h" style="font-size:13px;margin:4px 0 8px">本体 · 实时（${ev.counts.ontology}）</div><div class="ev-list">${ev.ontology.slice(0, 8).map(evCard).join('')}</div>` : ''}
+          ${ev.source.length ? `<div class="sec-h" style="font-size:13px;margin:14px 0 8px">原库 · 历史（${ev.counts.source}）</div><div class="ev-list">${ev.source.slice(0, 8).map(evCard).join('')}</div>` : ''}
+          ${!ev.ontology.length && !ev.source.length ? '<div class="empty">这个对象上还没有事件</div>' : ''}</div>
+        <div class="card"><h3>下级节点<small>${d.children.length}</small></h3><div>${d.children.map((c) => `<a class="chip" data-node="${esc(c.code)}">${esc(c.name)}</a>`).join('') || '<span class="muted">无</span>'}</div></div></div>
+      <div class="stack">
+        ${d.concepts.length ? `<div class="card"><h3>推演入口<small>以这里的产品概念为锚点</small></h3>${d.concepts.slice(0, 8).map((c) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line-2)"><span>${esc(c.name)}</span>${stPill(c.status)}<span class="sp"></span><button class="btn sm" data-what-concept="${esc(c.concept)}">假设断供</button></div>`).join('')}</div>` : ''}
+        ${chains.length ? `<div class="card"><h3>项目策划入口<small>对应的路线图产业链</small></h3>${chains.slice(0, 8).map((x) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line-2)"><span>${esc(x.chain.replace('产业链', ''))}<span class="muted xs"> · ${esc(x.node)}</span></span><span class="sp"></span><button class="btn sm" data-plan-chain="${x.chain_no}">策划</button></div>`).join('')}</div>` : ''}
+        <div class="card"><h3>挂接企业<small>前 ${Math.min(30, d.firms.length)} 家 · 挂接待复核</small></h3><div class="scroll" style="max-height:360px"><table>${d.firms.slice(0, 30).map((f) => `<tr><td>${esc(f.name)}</td><td class="muted sm">${esc(f.city || f.province || '')}</td></tr>`).join('') || '<tr><td class="muted">无</td></tr>'}</table></div></div></div></div>`;
+  }
+
+  /* =================================================================== 影响推演 */
+  async function vImpact() {
+    if (!S.out && !S.what) {
+      const outs = await cache('outs', () => api('/outcomes'));
+      const evOuts = outs.filter((o) => o.origin === 'signal');
+      return head('var(--sim)', '推演 · 事件影响', '影响推演', '从事件库里挑一个事件推演影响，或者直接假设一个冲击。影响沿产品依赖图传导，再落到路线图链位势和省内挂接企业；推演结果存在情景空间，不写回本体。', '<button class="btn" data-v="events">去事件库挑事件</button>') +
+        `<div class="grid g2"><div class="card"><h3>已推演的事件<small>${evOuts.length}</small></h3>${evOuts.map((o) => `<div class="chain-hit"><div class="nm">${esc(o.event ? o.event.title : o.id)}<div class="muted xs">${esc(o.concept_name)} · ${esc(o.engine_label)} · 波及 ${o.impact_count} 个产品${o.drops.length ? ' · ' + esc(o.drops.join('；')) : ''}</div></div>${fresh(o.staleness)}<button class="btn sim sm" data-open-out="${esc(o.id)}">打开</button></div>`).join('') || '<div class="empty">还没有</div>'}</div>
+          <div class="card"><h3>直接假设一个冲击</h3><p class="ink2 sm" style="margin-bottom:12px">不经事件，直接设定锚点与参数。常用：</p>
+            ${[['D0605', '精密减速器断供'], ['D0604', '伺服电机断供'], ['X0103', 'AI芯片断供'], ['D0603', '关节模组扩产']].map(([c, l]) => `<button class="btn" style="margin:0 6px 6px 0" data-what-concept="${c}" data-what-label="${esc(l)}">${esc(l)}</button>`).join('')}</div></div>`;
+    }
+    let o, base = null;
+    if (S.out) { o = await cache('out:' + S.out, () => api('/outcomes/' + encodeURIComponent(S.out))); }
+    if (S.what) {
+      const q = S.what, e = ENGINES.find((x) => x[0] === q.subtype) || ENGINES[0];
+      const r = await api('/simulate', { concept: q.concept, engine: e[1], magnitude: q.magnitude, duration: q.duration, polarity: e[3], subject: q.subject });
+      base = o; o = { result: r.result, advice: r.advice, options: r.options, request: Object.assign({}, q, { engine: e[1] }), what: true, event: base && base.event, chains: base ? base.chains : null, concept_name: q.concept_name };
+    }
+    const r = o.result, req = o.request;
+    const q = S.what || { concept: req.concept, subtype: (ENGINES.find((x) => x[1] === req.engine && x[3] === req.polarity) || ENGINES[0])[0], magnitude: req.magnitude, duration: req.duration, subject: req.subject };
+    const cs = await cache('concepts', () => api('/concepts'));
+    await llmInfo();
+    const drops = r.roadmap_chains.filter((c) => c.rating_drop > 0);
+    const chainsHit = [...new Map(r.roadmap_nodes.filter((x) => r.roadmap_chains.some((c) => c.chain_no === x.chain_no)).map((x) => [x.chain_no, x])).values()];
+    const title = o.event ? o.event.title : (S.what && S.what.label) || ('假设：' + ((r.nodes[req.concept] || {}).name || req.concept) + ' ' + r.engine_label);
+    return `<div class="crumb"><span><a data-v="impact">影响推演</a></span>${o.event ? `<span><a data-goto-ev="${esc(o.event.id)}">事件</a></span>` : ''}<span>${S.what ? '假设分析' : esc(o.id || '')}</span></div>` +
+      head('var(--sim)', o.event ? '事件影响' : '假设冲击', esc(title), '', S.what ? `<button class="btn" data-what-reset="1">回到存档结论</button><button class="btn sim" data-what-save="1">存入情景空间</button>` : o.staleness ? fresh(o.staleness) : '') +
+      `<div class="card" style="margin-bottom:16px"><div class="row">
+        <label class="f">冲击锚点<select id="wConcept" style="width:180px">${[...new Set(cs.map((c) => c.group))].map((g) => `<optgroup label="${esc(g)}">${cs.filter((c) => c.group === g).map((c) => `<option value="${esc(c.id)}" ${c.id === q.concept ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+        <label class="f">情景<select id="wSub" style="width:120px">${ENGINES.map((x) => `<option value="${x[0]}" ${x[0] === q.subtype ? 'selected' : ''}>${x[0]} ${x[2]}</option>`).join('')}</select></label>
+        <label class="f">强度 <b id="wMagV" class="tn" style="color:var(--sim)">${q.magnitude}</b><input type="range" id="wMag" min="0.05" max="1" step="0.05" value="${q.magnitude}" style="width:160px" /></label>
+        <label class="f">持续（月）<input type="number" id="wDur" min="1" max="24" value="${q.duration}" style="width:80px" /></label>
+        <button class="btn sim" style="align-self:end" data-what-run="1">假设分析：重新推演</button>
+        <span class="sp"></span><span class="muted xs" style="align-self:end">${S.what ? '当前是假设结果，未存档' : '存档结论 · ' + ksPill(o.knowledge_status)}</span></div></div>
+      <div class="grid g4">${kpi('var(--sim)', '受影响产品', r.impact_count, esc(r.engine_label) + ' · ' + esc(r.direction))}${kpi('var(--sim)', '最大影响强度', f3(r.max_peak), '0—1 相对量')}
+        ${kpi('var(--neg)', '链位势降档', drops.length ? drops.length + '<small>条</small>' : '无', drops.map((c) => esc(c.chain.replace('产业链', '')) + ' ' + c.rating_now + '→' + c.rating_after).join('；') || '波及路线图节点 ' + r.roadmap_nodes.length + ' 个')}
+        ${kpi('var(--accent)', '韧性', esc(r.resilience.grade) + '<small>' + r.resilience.score + '</small>', '恢复期约 ' + r.resilience.recovery + ' 期')}</div>
+      <div class="split-r" style="margin-top:16px"><div class="stack">
+        <div class="card"><h3>传导路径<small>列 = 首次到达的月份；颜色深浅 = 影响强度</small></h3><div class="flow">${flowSvg(r, req)}</div></div>
+        <div class="card"><h3>受影响产品</h3><table><thead><tr><th>产品概念</th><th class="num">首达</th><th class="num">峰值</th><th style="width:28%"></th></tr></thead>${r.hits.map((h) =>
+          `<tr><td>${esc(h.name)}<div class="muted xs">${h.path.map((p) => esc((r.nodes[p] || {}).name || p)).join(' → ')}</div></td><td class="num tn">T+${h.first_period}</td><td class="num tn">${f3(h.peak)}</td><td><div class="bar"><i style="width:${Math.min(100, (h.peak / Math.max(r.max_peak, 1e-6)) * 100)}%"></i></div></td></tr>`).join('') || '<tr><td class="muted">没有产品超过阈值</td></tr>'}</table></div>
+        <div class="card"><h3>省内暴露<small>企业产品挂接待复核，只作摸排线索</small></h3><table><thead><tr><th>平台环节</th><th class="num">强度</th><th class="num">浙江企业</th><th>示例</th></tr></thead>${r.local_exposure.map((e) =>
+          `<tr><td><a data-node="${esc(e.platform_l4)}">${esc(e.platform_l4_name)}</a>${e.is_source ? ' <span class="pill neg">冲击源</span>' : ''}</td><td class="num tn">${f3(e.impact)}</td><td class="num tn">${e.firms_zj}</td><td class="sm ink2">${e.zj_firms.slice(0, 3).map((f) => esc(f.name) + (f.is_subject ? '（主体）' : '')).join('、')}${e.zj_firms.length > 3 ? ' 等' : ''}</td></tr>`).join('') || '<tr><td class="muted">受影响产品没有平台对照</td></tr>'}</table></div></div>
+      <div class="stack">
+        <div class="card"><h3>波及的产业链<small>到项目策划里测试应对方案</small></h3>${chainsHit.length ? chainsHit.map((x) => { const c = r.roadmap_chains.find((y) => y.chain_no === x.chain_no) || {};
+          return `<div class="chain-hit"><div class="nm">${esc(x.chain.replace('产业链', ''))}<div class="muted xs">${r.roadmap_nodes.filter((y) => y.chain_no === x.chain_no).map((y) => esc(y.node_name) + ' 降 ' + y.downgrade + ' 档').join('；')}</div></div>${rt(c.rating_now)}<span class="muted">→</span>${rt(c.rating_after)}
+            ${S.what ? '' : `<button class="btn plan sm" data-plan-chain="${x.chain_no}" data-plan-shock="${esc(o.id)}">测试方案</button>`}</div>`; }).join('') + (S.what ? '<div class="note" style="margin-top:10px">假设结果要先存入情景空间，才能带进项目策划。</div>' : '') : '<div class="empty">没有路线图节点降档</div>'}</div>
+        <div class="card"><h3>${aiTag} 研判解读<small>大模型只解释推演事实，每条标注依据</small></h3>${S.what ? '<div class="muted sm">假设结果存档后可生成解读</div>' : explainHtml(o.id)}</div>
+        <div class="card"><h3>建议<small>只从推演结果生成，每条带依据</small></h3>${o.advice.map((a) => `<div class="adv">${esc(a.text)}<small>${a.basis.map(esc).join('；')}${a.action ? ' · 行动 ' + esc(a.action) : ''}</small></div>`).join('')}</div>
+        <div class="card"><h3>应对措施能否赶上</h3><table>${o.options.map((x) => `<tr><td>${esc(x.label)}<div class="muted xs">${esc(x.reason)}</div></td><td class="num tn">${f3(x.max_peak)}</td><td>${x.in_time ? '<span class="pill ok">赶得上</span>' : '<span class="pill">赶不上</span>'}</td></tr>`).join('')}</table></div></div></div>
+      <div class="note" style="margin-top:16px">口径：依赖边与参数为按类型估计的候选值，传导参数为我方设定，未经历史事件回测；对照多为候选，结论属于「推断」。</div>`;
+  }
+  function explainHtml(oid) {
+    const L = S.cache.llm;
+    if (!L || !L.configured) return llmOff('研判解读');
+    const x = S.explain && S.explain.id === oid ? S.explain : null;
+    if (!x) return `<button class="btn ai" data-explain="${esc(oid)}">生成解读</button>`;
+    if (x.loading) return '<div class="muted sm">大模型生成中…</div>';
+    if (x.error) return `<div class="note neg">${esc(x.error)}</div>`;
+    const fx = Object.fromEntries(x.data.facts.map((f) => [f.id, f.text]));
+    return `<div class="ai-head">${esc(x.data.headline)}</div>${x.data.points.map((p) => `<div class="adv">${esc(p.text)}<small>${p.refs.map((r) => `<span title="${esc(fx[r] || '')}">[${r}] ${esc((fx[r] || '').slice(0, 30))}</span>`).join(' · ')}</small></div>`).join('')}
+      ${x.data.watch.length ? `<div class="sm" style="margin-top:10px"><b>接下来盯住：</b>${x.data.watch.map(esc).join('；')}</div>` : ''}<div class="muted xs" style="margin-top:6px">${esc(x.data.caveat)} · ${esc(x.data.model)}${x.data.cached ? ' · 缓存' : ''}</div>`;
+  }
+  function flowSvg(r, q) {
+    const all = [{ concept: q.concept, name: (r.nodes[q.concept] || {}).name || q.concept, peak: +q.magnitude, first_period: 0 }].concat(r.hits);
+    const cols = {}; all.forEach((h) => (cols[h.first_period] = cols[h.first_period] || []).push(h));
+    const ks = Object.keys(cols).map(Number).sort((a, b) => a - b), CW = 190, RH = 40, BW = 150;
+    const W0 = Math.max(ks.length * CW + 20, 420), H0 = Math.max(...ks.map((k) => cols[k].length)) * RH + 44, pos = {};
+    ks.forEach((k, ci) => cols[k].forEach((h, ri) => { pos[h.concept] = { x: 10 + ci * CW, y: 34 + ri * RH }; }));
+    const maxp = Math.max(...all.map((h) => h.peak), 1e-6);
+    const links = r.hits.filter((h) => h.path.length >= 2 && pos[h.path[h.path.length - 2]]).map((h) => [h.path[h.path.length - 2], h.concept]);
+    return `<svg width="${W0}" height="${H0}" role="img" aria-label="传导路径">${ks.map((k, ci) => `<text x="${10 + ci * CW}" y="18" font-size="11" fill="#8A939D" letter-spacing="1">${k === 0 ? '冲击源' : 'T+' + k + ' 月'}</text>`).join('')}
+      ${links.map(([a, b]) => { const A = pos[a], B = pos[b]; const x1 = A.x + BW, y1 = A.y + 14, x2 = B.x, y2 = B.y + 14, mx = (x1 + x2) / 2; return `<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" fill="none" stroke="#C9C2E8" stroke-width="1.6"/>`; }).join('')}
+      ${all.map((h, i) => { const P = pos[h.concept], s = i === 0, k = h.peak / maxp, dark = s || k > 0.55; return `<g><rect x="${P.x}" y="${P.y}" width="${BW}" height="28" rx="8" fill="${s ? '#B4432E' : `rgba(85,70,166,${0.14 + 0.86 * k})`}"/><text x="${P.x + 10}" y="${P.y + 18}" font-size="12" fill="${dark ? '#fff' : '#18212B'}">${esc(String(h.name).slice(0, 8))}</text><text x="${P.x + BW - 8}" y="${P.y + 18}" font-size="11" text-anchor="end" fill="${dark ? 'rgba(255,255,255,.85)' : '#47525E'}">${f2(h.peak)}</text></g>`; }).join('')}</svg>`;
+  }
+
+  /* =================================================================== 项目策划 */
+  async function vPlanning() {
+    if (!S.pl) return vChainList();
+    const P = S.pl, c = await cache('chain:' + P.no, () => api('/chains/' + P.no));
+    await llmInfo();
+    if (!P.sel) { P.sel = new Set(c.projects.map((p) => p.id)); P.custom = P.custom || []; }
+    const body = { chain_no: P.no, shock_outcome: P.shock || null };
+    const key = JSON.stringify([P.no, P.shock]);
+    if (P.baseKey !== key) { [P.orig, P.none] = await Promise.all([api('/plan/evaluate', body), api('/plan/evaluate', Object.assign({ project_ids: [] }, body))]); P.baseKey = key; }
+    const me = await api('/plan/evaluate', Object.assign({ project_ids: [...P.sel], custom: P.custom }, body));
+    P.me = me;
+    const shock = c.shocks.find((s) => s.outcome === P.shock);
+    const changed = P.custom.length || P.sel.size !== c.projects.length;
+    const y0 = me.years[0].ratings, y3 = me.years[3].ratings;
+    const target = new Set(Object.keys(c.shortfall.nodes).map(Number));
+    const shockN = new Map(shock ? shock.nodes.map((x) => [x.node, x.downgrade]) : []);
+    const cols = CATS.filter((k) => c.nodes.some((n) => n.category === k));
+    return `<div class="crumb"><span><a data-pl-list="1">项目策划</a></span><span>${esc(c.board)} · ${esc(c.track)}</span></div>` +
+      head('var(--plan)', '项目策划 · ' + esc(c.tier), esc(c.name), `现评级 ${rt(c.rating)} · 2030 目标 ${rt(c.target)} · 链得分 ${f2(c.score)} · 原清单项目 ${c.projects.length} 个。关掉或替换项目、增加新项目，看 2030 年能否达标；也可以叠加事件冲击，看冲击下原方案还稳不稳。`,
+        `<button class="btn" data-pl-reset="1">恢复原清单</button><button class="btn plan" data-pl-save="1">保存方案</button>`) +
+      `<div class="card" style="margin-bottom:16px"><div class="row"><b style="font-size:13px">事件冲击</b>
+        ${seg('plShock', [['', '不叠加']].concat(c.shocks.map((s) => [s.outcome, esc(s.title.slice(0, 18)) + (s.fresh ? '' : '（已过期）')])), P.shock || '')}
+        <span class="sp"></span>${shock ? `<span class="pill neg">${shock.nodes.map((x) => esc(x.name) + ' 降 ' + x.downgrade + ' 档').join('；')}</span><a class="sm" data-open-out="${esc(shock.outcome)}">查看影响推演</a>` : c.shocks.length ? '' : '<span class="muted sm">本链暂无事件冲击；在事件库或影响推演里推演一个事件后，会出现在这里</span>'}</div></div>
+      <div class="pcards">${planCard('不行动', P.none, c, '')}${planCard('原清单', P.orig, c, '')}${planCard(changed ? '当前方案（已调整）' : '当前方案 = 原清单', me, c, 'me')}</div>
+      <div class="card" style="margin-top:16px"><h3>链图<small>节点高度不代表价值；左侧色条 = 当前评级；绿框 = 达标靶点（最少抬升路径）；红底 = 受事件冲击；↑ = 当前方案到 2030 的抬升</small></h3>
+        <div class="cg">${cols.map((k) => `<div class="col"><h5><em>${SEG(k)}</em>${esc(k)}</h5>${c.nodes.filter((n) => n.category === k).map((n) => {
+          const i = n.idx, b = y0[i], e = y3[i], col = b == null ? '#B9BEC4' : ['var(--r-gap)', 'var(--r-weak)', 'var(--r-mid)', 'var(--r-strong)', 'var(--r-lead)'][b];
+          return `<div class="nd ${target.has(i) ? 'target' : ''} ${shockN.has(i) ? 'shock' : ''} ${P.hlNode === i ? 'hl' : ''}" data-pl-node="${i}" title="${esc(n.name)}"><i class="bd" style="background:${col}"></i>
+            <div class="nm">${esc(n.short)}</div><div class="mt">${shockN.has(i) ? `<span class="dn">${esc(n.rating)}↓${R5[b]}</span>` : `<span>${b == null ? '—' : R5[b]}</span>`}${e != null && b != null && e > b ? `<span class="up">↑${R5[e]}</span>` : ''}<span class="sp"></span><span>${n.share == null ? '' : n.share + '%'}</span>${n.projects ? `<span class="pill plan" style="height:17px;padding:0 5px">${n.projects}</span>` : ''}</div></div>`; }).join('')}</div>`).join('')}</div></div>
+      <div class="split-r" style="margin-top:16px">
+        <div class="card"><h3>项目清单<small>勾选 = 纳入当前方案 · ${P.sel.size + P.custom.length} 个</small><span class="r"><a data-pl-all="1">全选</a> · <a data-pl-none="1">全不选</a></span></h3>
+          ${P.custom.map((p, k) => `<div class="proj custom"><input type="checkbox" checked data-pl-rmcustom="${k}" /><div><div class="t">${esc(p.name)} <span class="pill plan">新增</span></div><div class="m"><span>节点 ${esc(c.nodes[p.node] ? c.nodes[p.node].short : '链级')}</span><span>${esc(p.nature)} · ${esc(p.cat)} · ${esc(p.gen)}</span></div></div></div>`).join('')}
+          ${c.projects.map((p) => `<div class="proj ${P.sel.has(p.id) ? '' : 'off'} ${P.hlNode != null && p.node === P.hlNode ? 'hl' : ''} ${P.hlProj === p.id ? 'hl' : ''}"><input type="checkbox" ${P.sel.has(p.id) ? 'checked' : ''} data-pl-toggle="${esc(p.id)}" />
+            <div><div class="t">${p.flagship ? '★ ' : ''}${esc(p.name)}</div><div class="m"><span class="mono">${esc(p.id)}</span><span>${esc(p.city || '')}</span><span>节点 ${p.node != null && c.nodes[p.node] ? esc(c.nodes[p.node].short) : '链级（不抬升节点）'}</span><span>${esc(p.nature || '')} · ${esc(p.cat || '—')} · ${esc(p.gen || '—')}</span></div>
+            ${p.milestones && Object.keys(p.milestones).length ? `<div class="muted xs" style="margin-top:3px">${Object.entries(p.milestones).slice(0, 1).map(([y, t]) => esc(y) + '：' + esc(String(t).slice(0, 46))).join('')}</div>` : ''}
+            <div style="margin-top:4px"><a class="xs" data-pl-replace="${esc(p.id)}">换一个方案 →</a></div></div></div>`).join('')}</div>
+        <div class="stack sticky">
+          ${agentCard(P, c)}
+          <div class="card"><h3>${P.replace ? '替换项目' : '新增项目'}<small>${P.replace ? '关掉原项目，改用新的做法' : '效果参数为推演侧我方设定'}</small></h3>
+            ${P.replace ? `<div class="note acc" style="margin-bottom:10px">替换：${esc((c.projects.find((x) => x.id === P.replace) || {}).name || '')}</div>` : ''}
+            <div class="grid" style="gap:8px"><input type="text" id="cName" placeholder="项目名称" value="${esc(P.replace ? '替代方案：' + ((c.projects.find((x) => x.id === P.replace) || {}).name || '').slice(0, 14) : '')}" />
+              <select id="cNode">${c.nodes.map((n) => `<option value="${n.idx}" ${(P.replace ? (c.projects.find((x) => x.id === P.replace) || {}).node : P.hlNode) === n.idx ? 'selected' : ''}>${esc(n.short)}（${n.rating || '—'}${n.share != null ? ' · ' + n.share + '%' : ''}）${target.has(n.idx) ? ' · 靶点' : ''}</option>`).join('')}</select>
+              <div class="grid g3" style="gap:8px"><select id="cNat">${['新建', '招引', '续建'].map((x) => `<option>${x}</option>`).join('')}</select><select id="cCat">${['制造', '研发', '应用服务'].map((x) => `<option>${x}</option>`).join('')}</select><select id="cGen">${['当前主流', '下一代', '颠覆性'].map((x) => `<option>${x}</option>`).join('')}</select></div>
+              <div class="row"><button class="btn plan" data-pl-add="1">${P.replace ? '替换并推演' : '加入方案并推演'}</button>${P.replace ? '<a class="sm" data-pl-cancel-replace="1">取消</a>' : ''}</div>
+              <div class="muted xs">招引：2029 起至少「一般」、2030 至少「较强」；成功率 当前主流 85% · 下一代 70% · 颠覆性 50%。</div></div></div>
+          <div class="card"><h3>达标缺口<small>不做项目时，最少要抬升的节点</small></h3>${Object.entries(c.shortfall.nodes).map(([i, k]) => `<a class="chip" data-pl-node="${i}">${esc(c.nodes[i].short)} +${k}</a>`).join('') || '<span class="muted sm">已达标，无需抬升</span>'}</div>
+          ${c.plans.length ? `<div class="card"><h3>已保存的方案</h3>${c.plans.map((p) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line-2)"><span>${esc(p.name)}</span><span class="muted xs">${(p.project_ids || []).length + p.custom.length} 个项目${p.shock_outcome ? ' · 含冲击' : ''}</span><span class="sp"></span><b class="tn">${pct(p.result.p_target)}</b><button class="btn sm" data-pl-load="${esc(p.id)}">载入</button></div>`).join('')}</div>` : ''}</div></div>`;
+  }
+  function agentCard(P, c) {
+    const L = S.cache.llm, A = P.agent;
+    if (!L || !L.configured) return `<div class="card ai-card"><h3>${aiTag} 策划智能体</h3>${llmOff('策划智能体')}</div>`;
+    const body = !A ? `<p class="sm ink2" style="margin-bottom:10px">智能体读链图、达标缺口${P.shock ? '和事件冲击' : ''}与原清单，提出 2—3 套方案，每套都由策划引擎评估；数字全部来自引擎。</p>
+        <input type="text" id="agBrief" placeholder="补充要求（可选），如：控制在 6 个项目以内、优先招引" style="width:100%" />
+        <div class="row" style="margin-top:8px"><button class="btn ai" data-agent="1">让智能体策划</button></div>`
+      : A.loading ? '<div class="muted sm">智能体正在读数据、提方案、调用引擎评估…（约半分钟到一分钟）</div>'
+      : A.error ? `<div class="note neg">${esc(A.error)}</div><div class="row" style="margin-top:8px"><button class="btn sm" data-agent-reset="1">重试</button></div>`
+      : `<div class="ai-head">${esc(A.result.summary || '')}</div>${(A.result.plans || []).map((pl, k) => `<div class="adv ${pl.name === A.result.recommend ? 'rec' : ''}"><div class="row"><b>${esc(pl.name)}</b>${pl.name === A.result.recommend ? '<span class="pill plan">推荐</span>' : ''}<span class="sp"></span>${pl.engine ? `<b class="tn">${pct(pl.engine.p_target)}</b>` : '<span class="pill neg">未评估</span>'}</div>
+          <div class="sm ink2" style="margin-top:4px">${esc(pl.idea || '')}${pl.why ? ' ' + esc(pl.why) : ''}</div>
+          ${pl.engine ? `<small>引擎：${esc(pl.engine.years.join(' › '))} · ${pl.engine.projects} 个项目 · ${pl.engine.robust ? '结论稳健' : '对参数敏感'}</small><div style="margin-top:6px"><button class="btn sm" data-agent-apply="${k}">载入此方案</button></div>` : ''}</div>`).join('')}
+        ${(A.result.risks || []).length ? `<div class="sm" style="margin-top:8px"><b>风险与前提：</b>${A.result.risks.map(esc).join('；')}</div>` : ''}
+        ${A.checks.length ? `<div class="note" style="margin-top:8px">核对：${A.checks.map(esc).join('；')}</div>` : ''}
+        <div class="muted xs" style="margin-top:6px">${esc(A.model)} · 调用工具 ${A.steps.length} 次（评估 ${A.evaluated.length} 套）</div><div class="row" style="margin-top:6px"><button class="btn sm" data-agent-reset="1">重新策划</button></div>`;
+    return `<div class="card ai-card"><h3>${aiTag} 策划智能体</h3>${body}</div>`;
+  }
+  function planCard(t, r, c, cls) {
+    const s = r.sensitivity;
+    return `<div class="pcard ${cls}"><h4>${esc(t)}<span class="sp"></span>${r.reached ? '<span class="pill ok">2030 达标</span>' : '<span class="pill neg">未达标</span>'}</h4>
+      <div class="p">${pct(r.p_target)}<small>达标概率 · ${r.projects} 个项目</small></div>
+      <div class="traj">${r.years.map((y, k) => `${k ? '<span class="muted">›</span>' : ''}<span class="y">${y.year === 'base' ? '现状' : y.year}</span>${rt(y.rating)}`).join('')}</div>
+      <div class="muted xs" style="margin-top:8px">2030 得分 ${f2(r.years[3].score)}${r.years[3].critical ? ' · <b style="color:var(--warn)">临界</b>' : ''} · 本地覆盖 ${pct(r.years[3].cover)} · 缺位 ${r.years[3].gaps}<br>敏感性：保守 ${pct(s['保守'].p_target)} / 基准 ${pct(s['基准'].p_target)} / 乐观 ${pct(s['乐观'].p_target)} ${s.robust ? '· 结论稳健' : '· <b style="color:var(--warn)">对参数敏感</b>'}</div></div>`;
+  }
+  async function vChainList() {
+    const [cs, outs] = await Promise.all([cache('chains', () => api('/chains')), cache('outs', () => api('/outcomes'))]);
+    const f = S.plFilter || 'shock', q = S.plQ || '';
+    const sets = { shock: cs.filter((c) => c.shocks.length), up: cs.filter((c) => c.up > 0), all: cs };
+    const list = sets[f].filter((c) => !q || c.name.includes(q));
+    return head('var(--plan)', '推演 · 项目策划', '项目策划', '路线图 104 条产业链、行动方案 1,006 个项目。看到某条链上的项目在推进，想知道换一种做法会怎样，就进入这条链：关掉、替换或新增项目，与原清单和不行动对比 2030 年达标概率；也可以叠加事件冲击。', '') +
+      `<div class="row" style="margin-bottom:14px">${seg('plFilter', [['shock', '受事件冲击', sets.shock.length], ['up', '需要升位', sets.up.length], ['all', '全部', cs.length]], f)}<div class="search" style="width:280px"><input type="search" id="plQ" placeholder="搜索产业链" value="${esc(q)}" /></div></div>
+      <div class="list-chain">${list.map((c) => `<div class="lc" data-plan-chain="${c.no}"><div class="nm">${esc(c.name.replace('产业链', ''))}</div><div class="m">${rt(c.rating)}<span>→</span>${rt(c.target)}<span>${esc(c.tier)}</span><span>· ${c.projects} 个项目</span>${c.gaps ? `<span>· 缺位 ${c.gaps}</span>` : ''}${c.shocks.length ? `<span class="pill neg">事件冲击 ${c.shocks.length}</span>` : ''}</div></div>`).join('') || '<div class="card empty">没有符合条件的产业链。受事件冲击的链来自影响推演的结论。</div>'}</div>`;
+  }
+
+  /* =================================================================== 情景空间 */
+  async function vSpace() {
+    const [outs, plans] = await Promise.all([cache('outs', () => api('/outcomes')), api('/plans')]);
+    return head('var(--sim)', '推演 · 情景空间', '情景空间', '推演结论与项目方案都存在这里，不写回本体。每条结论记下它依赖的事件、情景、引擎、世界数据和身份对照的摘要；任一变化就标为过期，可以用当前数据重推后与存档对比。') +
+      (S.replay ? `<div class="note ${S.replay.same ? 'acc' : 'neg'}" style="margin-bottom:14px">重推 ${esc(S.replay.id)}：${S.replay.same ? '与存档结果一致。' : '与存档不一致：' + esc(S.replay.diff.join('；'))}${S.replay.staleness.fresh ? '' : ' 过期原因：' + esc(S.replay.staleness.reasons.join('；'))}</div>` : '') +
+      `<div class="card"><h3>影响推演结论<small>${outs.length}</small></h3><table><thead><tr><th>结论</th><th>锚点 · 情景</th><th class="num">受影响</th><th>链降档</th><th>状态</th><th></th></tr></thead>${outs.map((o) =>
+        `<tr><td>${o.event ? esc(o.event.title) : '<span class="pill sim">假设</span> ' + esc(o.id)}<div class="muted xs mono">${esc(o.id)} · ${day(o.created_at)}</div></td><td class="sm">${esc(o.concept_name)} · ${esc(o.engine_label)}<div class="muted xs">强度 ${o.request.magnitude} · ${o.request.duration} 月</div></td>
+          <td class="num tn">${o.impact_count}</td><td class="sm">${esc(o.drops.join('；') || '—')}</td><td>${fresh(o.staleness)}</td><td style="white-space:nowrap"><button class="btn sm" data-open-out="${esc(o.id)}">打开</button> <button class="btn sm" data-replay="${esc(o.id)}">重推</button></td></tr>`).join('') || '<tr><td class="empty">还没有</td></tr>'}</table></div>
+      <div class="card"><h3>项目方案<small>${plans.length}</small></h3><table><thead><tr><th>方案</th><th>产业链</th><th class="num">项目</th><th>2030</th><th class="num">达标概率</th><th></th></tr></thead>${plans.map((p) =>
+        `<tr><td>${esc(p.name)}<div class="muted xs mono">${esc(p.id)} · ${day(p.created_at)}${p.shock_outcome ? ' · 叠加冲击 ' + esc(p.shock_outcome) : ''}</div></td><td class="sm">${esc((S.cache.chains || []).find((c) => c.no === p.chain_no)?.name || 'C' + p.chain_no)}</td>
+          <td class="num tn">${(p.project_ids || []).length + p.custom.length}</td><td>${rt(p.result.years[3].rating)}</td><td class="num tn"><b>${pct(p.result.p_target)}</b></td><td><button class="btn sm" data-pl-load="${esc(p.id)}" data-pl-load-chain="${p.chain_no}">打开</button></td></tr>`).join('') || '<tr><td class="empty">还没有保存的方案</td></tr>'}</table></div>`;
+  }
+
+  /* =================================================================== 监测与预警 */
+  async function vAnalyze() {
+    const [F, A] = await Promise.all([api('/findings'), api('/alerts')]);
+    const by = (k) => F.filter((f) => f.kind === k);
+    const lv = (l) => `<span class="pill ${{ red: 'neg', orange: 'ev', yellow: 'warn', blue: 'acc' }[l]}"><i class="d"></i>${{ red: '红', orange: '橙', yellow: '黄', blue: '蓝' }[l] || l}</span>`;
+    const row = (f) => `<tr><td style="width:56px">${lv(f.level)}</td><td><b>${esc(f.title)}</b><div class="muted xs">${esc(f.detail)}</div></td><td class="sm" style="width:120px">${f.signals.slice(0, 2).map((s) => `<a data-goto-ev="${esc(s)}">查看事件</a>`).join('<br>')}${f.signals.length > 2 ? `<div class="muted xs">共 ${f.signals.length} 条</div>` : ''}</td></tr>`;
+    await llmInfo();
+    const L = S.cache.llm, B = S.brief;
+    const briefCard = `<div class="card ai-card" style="margin-bottom:16px"><h3>${aiTag} 态势简报<small>大模型归纳本体事件与推演结论，每条标注依据</small><span class="r">${L.configured ? `<button class="btn ai sm" data-brief="1">${B && B.data ? '重新生成' : '生成简报'}</button>` : ''}</span></h3>
+      ${!L.configured ? llmOff('态势简报') : !B ? '<div class="muted sm">点「生成简报」，大模型会归纳本体里的事件与推演结论。</div>' : B.loading ? '<div class="muted sm">大模型生成中…</div>' : B.error ? `<div class="note neg">${esc(B.error)}</div>`
+        : `<div class="ai-head">${esc(B.data.title)}</div>${B.data.points.map((p) => `<div class="adv">${esc(p.text)}<small>依据：${p.targets.map((t, k) => `<a data-${t.startsWith('OUT') ? 'open-out' : 'goto-ev'}="${esc(t)}">${esc(p.refs[k])}</a>`).join(' · ')}</small></div>`).join('')}
+          ${B.data.next.length ? `<div class="sm" style="margin-top:10px"><b>建议下一步：</b>${B.data.next.map(esc).join('；')}</div>` : ''}<div class="muted xs" style="margin-top:6px">${esc(B.data.model)} · 依据 ${B.data.facts} 条事实${B.data.cached ? ' · 缓存' : ''}</div>`}</div>`;
+    return head('var(--event)', '态势感知 · 分析', '监测与预警', '结论只来自本体里的事件，每条都能点回原事件；阈值为我方设定，未校准。推演结论会写成态势感知格式的预警规则，送回感知端监测后续资讯，验证推演是否成立。') +
+      briefCard + `<div class="grid g3">${kpi('var(--sim)', '冲击监测', by('shock_watch').length, '已推演的本体事件')}${kpi('var(--accent)', '对象动态', by('object_activity').length, '被多条事件提及的产业链')}${kpi('var(--event)', '待人确认', by('needs_human').length, '可推演但缺对象、锚点或参数')}</div>
+      <div class="grid g2" style="margin-top:16px"><div class="stack"><div class="card"><h3>冲击监测</h3><table>${by('shock_watch').map(row).join('') || '<tr><td class="muted">无</td></tr>'}</table></div>
+        <div class="card"><h3>对象动态</h3><div class="scroll" style="max-height:380px"><table>${by('object_activity').map(row).join('')}</table></div></div></div>
+        <div class="stack"><div class="card"><h3>回送态势感知的预警规则<small>${A.rules.length} 条 · 默认停用</small><span class="r"><a href="/api/alerts" download="alerts_feedback.json">下载</a></span></h3><table>${A.rules.map((a) =>
+          `<tr><td>${lv(a.level)}</td><td><b>${esc(a.name)}</b><div class="muted xs">${esc(a.description)}</div></td><td><a class="mono" data-node="${esc(a.condition.node_code_prefix)}">${esc(a.condition.node_code_prefix)}</a></td></tr>`).join('') || '<tr><td class="muted">无</td></tr>'}</table></div>
+        <div class="card"><h3>待人确认</h3><div class="scroll" style="max-height:380px"><table>${by('needs_human').map(row).join('')}</table></div></div></div></div>`;
+  }
+
+  /* =================================================================== 产业事件本体 */
+  async function vOntology() {
+    const O = await api('/ontology'), st = O.store;
+    const fam = O.families || {};
+    return head('var(--accent)', '本体 · 产业事件本体', '产业事件本体与事件库分层', '产业事件本体是网链本体里的一个子本体：事件是对象，落在产业节点、企业和产品概念上；本体规定每类事件能否推演、映射到哪种情景、方向和参数从哪里来。事件库按「该留的留，该进的进」分层。') +
+      `<div class="tier">
+        <div class="box src"><h4>留在原库<span class="pill line">只读 · 不搬走</span></h4><div class="big">${n0(st.sources.reduce((a, s) => a + s.total - s.in_ontology, 0))}</div><div class="muted sm">条历史事件</div>
+          <ul>${st.sources.map((s) => `<li>${esc(s.label)}：${n0(s.total)} 条（${s.available ? '已连接' : '<b style="color:var(--neg)">不可用</b>'}）<div class="muted xs mono">${esc(s.path)}</div></li>`).join('')}</ul></div>
+        <div class="mid"><div class="q"><b>跨源查询</b><div style="font-family:var(--f-display);font-size:16px;font-weight:700;line-height:1.5">这个对象上发生了什么？<br>历史上类似的事有哪些？</div><div class="muted xs" style="margin-top:6px">事件库与对象画像用同一个查询，同时返回两层</div></div></div>
+        <div class="box onto"><h4>进入本体<span class="pill acc">可行动 · 可推演</span></h4><div class="big">${n0(st.ontology)}</div><div class="muted sm">个事件对象 · 被结论引用 ${st.pinned}</div>
+          <ul>${Object.entries(st.reasons).map(([k, v]) => `<li>${esc(REASON[k] || k)}：${v}</li>`).join('')}<li>落到节点 / 企业 / 产品概念，生成情景，可推演</li></ul></div></div>
+      <div class="card" style="margin-top:16px"><h3>进出规则<small>config/event_store.yaml</small></h3>
+        <div class="row"><span class="ink2 sm">当前时点 <b class="tn">${day(st.as_of)}</b>，时间窗 <b>${st.window_days}</b> 天（${st.window_from} 起）。进入：时间窗内 · 平台接入 · 人工纳入；退出：过窗且未被纳入、未被结论引用。</span><span class="sp"></span>
+          <input type="text" id="sweepAt" value="${esc(day(st.as_of))}" style="width:120px" /><button class="btn" data-sweep="1">按此时点刷新本体事件</button></div>
+        <div class="muted xs" style="margin-top:8px">原库访问审计：${st.audit.map((a) => `${esc(a.source)} ${esc(a.op)} ×${a.n}`).join(' · ')}</div></div>
+      <div class="card"><h3>事件类型 → 情景<small>${O.types.length} 类 · ${esc(O.version)}</small></h3><table><thead><tr><th>事件类型</th><th>事件族</th><th>能否推演</th><th>默认情景</th><th>方向词</th><th>说明</th></tr></thead>${O.types.map((t) =>
+        `<tr><td><b>${esc(t.type)}</b></td><td class="sm">${esc(fam[t.family] || t.family)}</td><td>${{ yes: '<span class="pill ok">可推演</span>', conditional: '<span class="pill warn">有条件</span>', no: '<span class="pill">只作监测</span>' }[t.simulable]}</td>
+          <td class="sm">${t.subtype ? esc(t.subtype + ' ' + ((O.subtypes[t.subtype] || {}).label || '')) : '—'}</td><td class="xs ink2">${Object.entries(t.cues).map(([k, v]) => esc(k) + '：' + esc(v.slice(0, 4).join('、'))).join('<br>') || '—'}</td><td class="xs muted">${esc(t.reason)}</td></tr>`).join('')}</table></div>`;
+  }
+
+  /* =================================================================== 治理 */
+  async function vGovern() {
+    const d = await api('/identity?relation=concept_anchor');
+    const F = { candidate: (r) => r.status === 'candidate', decided: (r) => r.options.some((o) => o.decision), exact: (r) => r.status === 'exact' || r.status === 'confirmed', unmapped: (r) => r.status === 'unmapped' || r.status === 'rejected' };
+    const rows = d.rows.filter(F[S.gov]);
+    return head('var(--accent)', '本体 · 治理', '身份对照治理', '链见产品概念与平台产业节点之间的对照是推演的桥：事件落到平台节点，经对照找到产品概念，才能沿依赖图传导。候选对照需要人确认；确认或驳回立即生效，依赖旧对照的推演结论会标为过期。') +
+      `<div class="row" style="margin-bottom:14px">${seg('gov', [['candidate', '待确认', d.rows.filter(F.candidate).length], ['decided', '已有决定', d.rows.filter(F.decided).length], ['exact', '一致 / 已确认', d.rows.filter(F.exact).length], ['unmapped', '未对照', d.rows.filter(F.unmapped).length]], S.gov)}<span class="sp"></span><span class="muted xs mono">对照版本 ${esc(d.version)}</span></div>
+      <div class="card"><table><thead><tr><th>产品概念</th><th>对照到的平台节点</th><th>状态</th><th>操作</th></tr></thead>${rows.slice(0, 150).map((g) => {
+        const a = g.options.find((o) => o.rank === 0) || g.options[0];
+        return `<tr><td><b>${esc(g.name)}</b><div class="muted xs">${esc(g.from_id)} · ${esc(g.group)}</div></td><td>${a ? `<a data-node="${esc(a.to_id.slice(2))}">${esc(a.to_name)}</a> <span class="muted xs">${esc(a.to_id.slice(2))} · ${a.score}</span>${a.note ? `<div class="muted xs">${esc(a.note)}</div>` : ''}` : '<span class="muted">—</span>'}</td><td>${stPill(g.status)}</td>
+          <td style="white-space:nowrap">${a ? (a.decision ? `<button class="btn sm" data-decide="${esc(g.from_id)}|${esc(a.to_id)}|">撤销</button>` : `<button class="btn sm" data-decide="${esc(g.from_id)}|${esc(a.to_id)}|confirmed">确认</button> <button class="btn sm" data-decide="${esc(g.from_id)}|${esc(a.to_id)}|rejected">驳回</button>`) : ''}</td></tr>`; }).join('')}</table></div>`;
+  }
+
+  /* =================================================================== 世界 */
+  async function vWorld() {
+    const w = await cache('world', () => api('/world')), c = w.counts;
+    const l1 = w.tree.filter((t) => t.level === 1);
+    return head('var(--accent)', '本体 · 世界', '世界与数据来源', '网链本体是大世界：产业节点、企业、产品概念、路线图链与项目。产业事件本体建在它上面；本平台不重建完整本体，只导入推演需要的部分，并与之对照。') +
+      `<div class="grid g4">${kpi('var(--accent)', '产业节点', n0(c.IndustryNode), 'L3 产业链 ' + w.tree.filter((t) => t.level === 3).length + ' 条')}${kpi('var(--accent)', '企业 · 产品挂接', n0(c.Enterprise), n0(c.Product) + ' 条挂接')}
+        ${kpi('var(--sim)', '产品概念 · 依赖边', c.ProductConcept + ' · ' + c.Dependency, '推演沿依赖边传导')}${kpi('var(--plan)', '路线图链 · 项目', c.RoadmapChain + ' · ' + n0(c.Project), n0(c.ChainNode) + ' 个链内节点')}</div>
+      <div class="card" style="margin-top:16px"><h3>数据来源<small>导入后平台运行不依赖来源文件；事件不导入，见产业事件本体</small></h3><table><thead><tr><th>来源</th><th class="num">行数</th><th>说明</th><th>摘要</th></tr></thead>${w.sources.map((s) =>
+        `<tr><td class="mono">${esc(s.name)}</td><td class="num tn">${n0(s.rows)}</td><td class="sm">${esc(s.note)}<div class="muted xs">${esc(s.path.replace(/^.*Claw-2\//, ''))}</div></td><td class="mono">${esc(s.sha16)}</td></tr>`).join('')}</table></div>
+      <div class="card"><h3>世界的结构<small>板块 → 业务方向 → 产业链；数字 = 挂接企业；紫框 = 有可推演的产品概念</small></h3>
+        ${l1.map((a) => `<div class="tree-l1">${esc(a.name)}</div>` + w.tree.filter((t) => t.level === 2 && t.parent === a.code).map((b) =>
+          `<div class="tree-l2">${esc(b.name)}</div><div>${w.tree.filter((t) => t.level === 3 && t.parent === b.code).map((t) => `<span class="l3 ${t.concepts ? 'has' : ''}" data-node="${esc(t.code)}">${esc(t.name)}<b>${t.firms}</b></span>`).join('')}</div>`).join('')).join('')}</div>`;
+  }
+
+  /* =================================================================== 框架 */
+  const VIEWS = { events: vEvents, object: vObject, analyze: vAnalyze, impact: vImpact, planning: vPlanning, space: vSpace, ontology: vOntology, govern: vGovern, world: vWorld };
+  let renderSeq = 0;
+  async function render() {
+    const my = ++renderSeq;
+    document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.v === S.view));
+    let html;
+    try { html = await VIEWS[S.view](); } catch (e) { html = `<div class="note neg">页面出错：${esc(e.message)}</div>`; console.error(e); }
+    if (my !== renderSeq) return;
+    $('#main').innerHTML = `<div class="fade">${html}</div>`;
+    const m = $('#wMag'); if (m) m.addEventListener('input', () => { $('#wMagV').textContent = m.value; });
+    sideFoot();
+    window.__rendered = (window.__rendered || 0) + 1;
+  }
+  async function sideFoot() {
+    try {
+      const st = await cache('evStats', () => api('/events/stats')), outs = await cache('outs', () => api('/outcomes'));
+      $('#cntEv').textContent = st.ontology; $('#cntOut').textContent = outs.length;
+      const w = await cache('world', () => api('/world'));
+      $('#sideFoot').innerHTML = `时点 <b>${day(st.as_of)}</b><br>本体事件 <b>${st.ontology}</b> · 原库 <b>${st.sources.reduce((a, s) => a + s.total, 0)}</b><br>世界 <b>${esc(w.version.slice(0, 8))}</b> · 对照 <b>${esc(w.crosswalk.slice(0, 8))}</b>`;
+    } catch (e) { /* 侧栏信息非关键 */ }
+  }
+  function go(v) { S.view = v; S.replay = null; history.replaceState(null, '', '#' + v); window.scrollTo(0, 0); return render(); }
+  const readWhat = () => {
+    const sel = $('#wConcept');
+    return { concept: sel.value, concept_name: sel.options[sel.selectedIndex].text, subtype: $('#wSub').value, magnitude: +$('#wMag').value, duration: +$('#wDur').value, subject: S.what ? S.what.subject : null };
+  };
+  async function openChain(no, shock) { S.pl = { no: +no, sel: null, custom: [], shock: shock || null }; return go('planning'); }
+
+  document.addEventListener('change', (ev) => {
+    const t = ev.target;
+    if (t.id === 'evType') { S.ev.type = t.value; S.ev.sel = null; return render(); }
+    if (t.dataset.plToggle) { const P = S.pl; P.sel.has(t.dataset.plToggle) ? P.sel.delete(t.dataset.plToggle) : P.sel.add(t.dataset.plToggle); return render(); }
+    if (t.dataset.plRmcustom != null) { S.pl.custom.splice(+t.dataset.plRmcustom, 1); return render(); }
+  });
+  let qTimer;
+  document.addEventListener('input', (ev) => {
+    const t = ev.target;
+    if (t.id === 'evQ') { clearTimeout(qTimer); qTimer = setTimeout(() => { S.ev.q = t.value.trim(); S.ev.sel = null; render().then(() => { const e = $('#evQ'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }); }, 300); }
+    if (t.id === 'plQ') { clearTimeout(qTimer); qTimer = setTimeout(() => { S.plQ = t.value.trim(); render().then(() => { const e = $('#plQ'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }); }, 300); }
+  });
+  document.addEventListener('click', async (ev) => {
+    const t = ev.target.closest('button,a,[data-ev],[data-plan-chain],[data-pl-node],.l3');
+    if (!t || t.type === 'checkbox') return;
+    const d = t.dataset;
+    try {
+      if (d.v) return go(d.v);
+      if (d.seg) {
+        const v = d.val;
+        if (d.seg === 'evTier') { S.ev.tier = v; S.ev.sel = null; }
+        if (d.seg === 'plShock') { S.pl.shock = v || null; }
+        if (d.seg === 'plFilter') S.plFilter = v;
+        if (d.seg === 'gov') S.gov = v;
+        return render();
+      }
+      if (d.node) { ev.preventDefault(); S.node = d.node; return go('object'); }
+      if (d.ev) { S.ev.sel = d.ev; if (S.view !== 'events') return go('events'); return render(); }
+      if (d.gotoEv) { S.ev = { tier: 'all', type: '', q: '', sel: d.gotoEv }; return go('events'); }
+      if (d.openIngest) { S.ingestOpen = true; return render(); }
+      if (d.closeIngest) { S.ingestOpen = false; return render(); }
+      if (d.ingest) {
+        const title = $('#inTitle').value.trim(); if (!title) return toast('请填写标题');
+        t.disabled = true;
+        const r = await api('/ingest', { title, content: $('#inBody').value, source: $('#inSource').value || '手工接入', publish_time: $('#inTime').value || null });
+        invalidate(); S.ingestOpen = false; S.ev = { tier: 'all', type: '', q: '', sel: r.id };
+        toast(r.outcome ? '已进入本体并完成影响推演' : '已进入本体，停在「' + r.stop + '」'); return render();
+      }
+      if (d.promote) {
+        const [store, rid] = d.promote.split('|'); t.disabled = true;
+        const r = await api('/events/promote', { store, record_id: rid });
+        invalidate(); S.ev.sel = r.id; S.ev.tier = 'all'; toast('已纳入本体（原库记录未改动）'); return render();
+      }
+      if (d.demote) { await api('/events/' + encodeURIComponent(d.demote) + '/demote', {}); invalidate(); S.ev.sel = null; toast('已退出本体，原库记录仍在'); return render(); }
+      if (d.replan) {
+        t.disabled = true;
+        const sc = await api('/events/' + encodeURIComponent(d.replan) + '/plan', { concept: $('#ovConcept').value.trim() || null, subtype: $('#ovSub').value, magnitude: +$('#ovMag').value, duration: +$('#ovDur').value });
+        if (!sc.readiness.ready) { t.disabled = false; return toast('仍不能推演：' + sc.readiness.blocking[0]); }
+        const o = await api('/scenarios/' + encodeURIComponent(sc.id) + '/simulate', {});
+        invalidate(); S.out = o.id; S.what = null; toast('已推演，结论存入情景空间'); return go('impact');
+      }
+      if (d.openOut) { S.out = d.openOut; S.what = null; return go('impact'); }
+      if (d.whatConcept) { S.out = null; S.what = { concept: d.whatConcept, subtype: /扩产/.test(d.whatLabel || '') ? 'S2' : 'S1', magnitude: 0.75, duration: 6, label: d.whatLabel || null }; return go('impact'); }
+      if (d.whatRun) { S.what = Object.assign(readWhat(), { label: null }); return render(); }
+      if (d.whatReset) { S.what = null; return render(); }
+      if (d.whatSave) {
+        const q = S.what, e = ENGINES.find((x) => x[0] === q.subtype);
+        const o = await api('/simulate', { concept: q.concept, engine: e[1], magnitude: q.magnitude, duration: q.duration, polarity: e[3], subject: q.subject, save: true });
+        invalidate(); S.out = o.id; S.what = null; toast('已存入情景空间'); return render();
+      }
+      if (d.planChain) return openChain(d.planChain, d.planShock);
+      if (d.plList) { S.pl = null; return render(); }
+      if (d.plNode != null && S.pl) { S.pl.hlNode = S.pl.hlNode === +d.plNode ? null : +d.plNode; S.pl.replace = null; return render(); }
+      if (d.plReset) { S.pl.sel = null; S.pl.custom = []; S.pl.replace = null; return render(); }
+      if (d.plAll) { const c = S.cache['chain:' + S.pl.no]; S.pl.sel = new Set(c.projects.map((p) => p.id)); return render(); }
+      if (d.plNone) { S.pl.sel = new Set(); return render(); }
+      if (d.plReplace) { S.pl.replace = d.plReplace; window.scrollTo({ top: 0, behavior: 'smooth' }); return render(); }
+      if (d.plCancelReplace) { S.pl.replace = null; return render(); }
+      if (d.plAdd) {
+        const P = S.pl;
+        P.custom.push({ name: $('#cName').value.trim() || '新增项目', node: +$('#cNode').value, nature: $('#cNat').value, cat: $('#cCat').value, gen: $('#cGen').value });
+        if (P.replace) { P.sel.delete(P.replace); P.replace = null; }
+        toast('已加入当前方案'); return render();
+      }
+      if (d.plSave) {
+        const P = S.pl, name = prompt('方案名称', P.shock ? '冲击下的应对方案' : '调整方案'); if (!name) return;
+        await api('/plans', { chain_no: P.no, name, project_ids: [...P.sel], custom: P.custom, shock_outcome: P.shock });
+        invalidate('chain:' + P.no); toast('方案已保存到情景空间'); return render();
+      }
+      if (d.plLoad) {
+        const no = d.plLoadChain ? +d.plLoadChain : S.pl.no;
+        const plans = await api('/plans?chain=' + no), p = plans.find((x) => x.id === d.plLoad);
+        S.pl = { no, sel: new Set(p.project_ids || []), custom: p.custom || [], shock: p.shock_outcome || null };
+        return go('planning');
+      }
+      if (d.extract) {
+        t.disabled = true; toast('大模型抽取中…');
+        await api('/events/' + encodeURIComponent(d.extract) + '/extract', {}); invalidate(); toast('已用大模型重新抽取并重建情景'); return render();
+      }
+      if (d.explain) {
+        S.explain = { id: d.explain, loading: true }; render();
+        try { S.explain = { id: d.explain, data: await api('/outcomes/' + encodeURIComponent(d.explain) + '/explain', {}) }; } catch (e) { S.explain = { id: d.explain, error: e.message }; }
+        return render();
+      }
+      if (d.brief) {
+        S.brief = { loading: true }; render();
+        try { S.brief = { data: await api('/brief', {}) }; } catch (e) { S.brief = { error: e.message }; }
+        return render();
+      }
+      if (d.agent) {
+        const P = S.pl, brief = ($('#agBrief') || {}).value || '';
+        P.agent = { loading: true }; render();
+        try { P.agent = await api('/plan/agent', { chain_no: P.no, shock_outcome: P.shock, brief }); } catch (e) { P.agent = { error: e.message }; }
+        return render();
+      }
+      if (d.agentReset) { S.pl.agent = null; return render(); }
+      if (d.agentApply != null) {
+        const P = S.pl, pl = P.agent.result.plans[+d.agentApply];
+        P.sel = new Set(pl.engine.keep); P.custom = pl.engine.add.map((x) => Object.assign({ nature: '新建', cat: '制造', gen: '当前主流' }, x)); toast('已载入「' + pl.name + '」'); return render();
+      }
+      if (d.decide) {
+        const [from, to, dec] = d.decide.split('|'); t.disabled = true;
+        const r = await api('/identity/decide', { relation: 'concept_anchor', from, to, decision: dec || null });
+        invalidate(); toast(`对照版本已更新；过期结论 ${r.stale_outcomes.length} 条`); return render();
+      }
+      if (d.replay) { S.replay = await api('/outcomes/' + encodeURIComponent(d.replay) + '/replay', {}); return render(); }
+      if (d.sweep) { const at = $('#sweepAt').value.trim(); const r = await api('/events/sweep', { as_of: at + 'T10:00:00+08:00' }); invalidate(); toast(`进入 ${r.entered} · 退出 ${r.left} · 本体现有 ${r.members}`); return render(); }
+    } catch (e) { toast('出错：' + e.message); console.error(e); if (t.tagName === 'BUTTON') t.disabled = false; }
+  });
+  window.WLP = { go, state: S, api, openChain, render };
+  const h = (location.hash || '').slice(1);
+  S.view = VIEWS[h] ? h : 'events';
+  render();
+})();

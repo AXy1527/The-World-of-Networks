@@ -1,0 +1,46 @@
+[
+ {
+  "_note": "演示用模拟事件：按态势感知 GET /api/v1/news-graph/event-clusters 的返回结构编写（字段名与 storyline_service.list_event_clusters 一致）。态势感知现有语料中没有机器人核心部件断供的真实报道，因此主线案例用模拟事件；真实语料用于对照（见 real_articles.json）。企业名来自企业产品表中 4.22.106.5（机器人精密减速部件）的真实挂接企业，事件本身为虚构。",
+  "cluster_id": "evc-demo-reducer-halt-001",
+  "algorithm_version": "event_cluster_v5_evidence_repair",
+  "status": "reviewed_confirmed",
+  "event_type": "产能变化",
+  "title": "杭州良质关节科技精密减速器工厂停产检修三个月",
+  "subject": "杭州良质关节科技有限公司",
+  "object": "精密减速器",
+  "participants": ["杭州良质关节科技有限公司", "精密减速器"],
+  "event_status": "ongoing",
+  "event_time_start": "2026-11-28T00:00:00+08:00",
+  "representative_mention_id": "m1",
+  "mention_count": 2,
+  "episode_count": 2,
+  "mentions": [
+   {
+    "mention_id": "m1",
+    "episode_id": "ep-demo-1",
+    "event_type": "产能变化",
+    "subject": "杭州良质关节科技有限公司",
+    "object": "精密减速器",
+    "value_attributes": ["停产检修", "三个月"],
+    "title": "杭州良质关节科技精密减速器工厂停产检修三个月",
+    "source": "演示资讯源 A",
+    "publish_time": "2026-11-28T09:30:00+08:00",
+    "url": null,
+    "content_excerpt": "杭州良质关节科技有限公司发布公告称，因核心产线设备检修，其谐波减速器与行星减速器工厂自11月28日起停产，预计停产检修三个月，期间精密减速器暂停对外供货。多家人形机器人与协作机械臂整机企业表示正在评估关节模组的交付影响。"
+   },
+   {
+    "mention_id": "m2",
+    "episode_id": "ep-demo-2",
+    "event_type": "产能变化",
+    "subject": "杭州良质关节科技有限公司",
+    "object": "精密减速器",
+    "value_attributes": ["停产"],
+    "title": "减速器厂商停产，人形机器人关节交付或受波及",
+    "source": "演示资讯源 B",
+    "publish_time": "2026-11-29T14:10:00+08:00",
+    "url": null,
+    "content_excerpt": "业内人士称，良质关节停产将影响部分国产人形机器人关节模组的交付节奏，整机厂正在寻找替代供应。"
+   }
+  ]
+ }
+]

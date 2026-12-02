@@ -1,0 +1,153 @@
+# 网链世界 Schema（world_schema v0.1）
+#
+# 依据：《网链世界模型设计-1127.html》。数字世界 = 内核（网链本体：对象 · 关系 · 函数 · 行动）+ 外围（运行在世界上的应用）。
+# 本文件是「本体设计」的产物：只定结构与规律，不含数据。数据由 tools/build_world.py（本体构建）按 sources 投射进来，
+# 对照与挂接的状态变更经 governance/decisions.json（治理）合入。
+#
+# 统一两个项目的原则：
+#   1. 一个现实对象一个身份。产业分类以平台本体为准（态势感知已挂接到这里，覆盖最全：5190 节点）；
+#      链见产品概念、路线图链内节点各自保留为对象（它们承载不同的规律：依赖传导、链位势），
+#      与平台节点之间用「身份对照」关系相连，而不是互相改编码。
+#   2. 对照不是事实。每条对照关系带 status（exact / candidate / confirmed / rejected）与 score；
+#      只有 exact、confirmed 当作事实，candidate 参与推演时结论降为「推断」。
+#   3. 事件进内核，情景不进。事件是被观测到的现实变化（感知持续同步进来，带复核状态）；
+#      情景与推演结果是假设，存在外围的情景空间（out/scenario_space），不写回内核。
+#
+# 知识状态（与推演侧契约一致）：F 事实 · C 计算 · I 推断 · H 假设。
+
+version: world_schema_v0.1
+design_ref: 网链世界模型设计-1127.html
+
+id_scheme:   # 全局身份 = 前缀 + 源编码；前缀决定对象类型
+  P: IndustryNode      # P:4.22.106.5
+  C: ProductConcept    # C:D0605
+  R: RoadmapChain      # R:C095
+  N: ChainNode         # N:C095-N03
+  E: Enterprise        # E:legacy-firm-123
+  J: Project           # J:P0001
+  G: Region            # G:浙江省 / G:浙江省/杭州市
+  V: Event             # V:evc-demo-reducer-halt-001
+  A: ActionType        # A:supplier-substitute
+
+# ------------------------------------------------------------------ 对象
+object_types:
+  IndustryNode:
+    label: 产业节点
+    meaning: 平台产业本体的节点（L0 域 → L1 板块 → L2 业务方向 → L3 产业链 → L4 环节/载体 → L5 标准产品）
+    source: platform.chain_table
+    key: 节点编码
+    properties: {code: 节点编码, level: 层级, name: 节点名称, parent: 上级编码, node_type: 节点类型, definition: 定义}
+    knowledge_status: F
+  ProductConcept:
+    label: 产品概念
+    meaning: 链见产品依赖图的节点；推演沿它们之间的依赖边传导
+    source: lianjian.concepts
+    key: id
+    properties: {id: id, name: name, group: group, group_name: groupName}
+    knowledge_status: F
+  RoadmapChain:
+    label: 路线图产业链
+    meaning: 路线图附件 1 的 104 条链，带现评级与 2030 目标；链位势在这里计算
+    source: roadmap.chains
+    key: no
+    properties: {no: no, name: name, board: board, track: track, tier: tier, rating: rating, target: target, score: score}
+    knowledge_status: F
+  ChainNode:
+    label: 链内节点
+    meaning: 路线图附件 3 链图中的节点（环节类别、价值占比、评级、承担企业）
+    source: roadmap.chains[].nodes
+    key: '{chain}-N{index}'
+    properties: {chain: 所属链, index: 序号, short: short, category: category, share: share, rating: rating}
+    knowledge_status: F
+  Enterprise:
+    label: 企业
+    meaning: 企业产品表中的企业（挂接到产业节点的主体）
+    source: platform.enterprise_products
+    key: 企业编码
+    properties: {code: 企业编码, name: 企业名称, province: 省份, city: 地市, features: 企业特征}
+    knowledge_status: F
+  Project:
+    label: 项目
+    meaning: 行动方案 1006 个项目（带里程碑、地市、所属链与候选节点）
+    source: roadmap.projects
+    key: id
+    properties: {id: id, name: name, chain: chain, city: city, nature: nature, flagship: flagship, milestones: milestones}
+    knowledge_status: F
+  Region:
+    label: 地区
+    meaning: 省 / 设区市（空间先到设区市；集聚基地为下一步，路线图中只有文字描述）
+    source: derived
+    key: path
+    knowledge_status: F
+  Event:
+    label: 产业事件
+    meaning: 被观测到的现实变化（态势感知 EventCluster / 资讯）；带类型、主体、客体、发生时间、复核状态
+    source: awareness.event_clusters | awareness.articles
+    key: cluster_id | episode_id
+    properties: {awareness_type: 规范事件类型, title: 标题, subject: 主体, object: 客体, occurred_at: 发生时间, reported_at: 报道时间, review_status: 复核状态}
+    knowledge_status: '复核确认为 F，否则 I'
+  ActionType:
+    label: 行动类型
+    meaning: 世界里能发生的改变（链见 12 类产业行动；推演建议只能指向这些行动）
+    source: lianjian.actions
+    key: key
+    knowledge_status: F
+
+# ------------------------------------------------------------------ 关系
+relation_types:
+  # 结构
+  child_of:        {from: IndustryNode, to: IndustryNode, source: platform.chain_table#上级编码, status: F}
+  chain_has_node:  {from: RoadmapChain, to: ChainNode, source: roadmap, status: F}
+  depends_on:      {from: ProductConcept, to: ProductConcept, source: lianjian.edges, status: '链见为 candidate',
+                    params: [dependency, substitutability, leadTime, criticality], meaning: 下游依赖上游（推演传导方向 = 上游 → 下游）}
+  # 身份对照（治理对象）
+  concept_anchor:  {from: ProductConcept, to: IndustryNode, rule: 名称相似度 ≥ 0.6 candidate，≥ 0.95 exact, governed: true}
+  node_concept:    {from: ChainNode, to: ProductConcept, rule: 推演侧桥接表 ∪ 名称相似度 ≥ 0.6（只接产品类节点）, governed: true}
+  node_anchor:     {from: ChainNode, to: IndustryNode, rule: 同板块内名称相似度 ≥ 0.6, governed: true}
+  firm_identity:   {from: ChainNode, to: Enterprise, rule: 链图承担企业简称 ⊂ 企业全称且省内唯一, governed: true}
+  # 主体与空间
+  attached_to:     {from: Enterprise, to: IndustryNode, source: platform.enterprise_products, status: '挂接状态（99.9% 待复核）', params: [products]}
+  located_in:      {from: [Enterprise, Project], to: Region, source: '省份/地市；项目 city', status: F}
+  project_targets: {from: Project, to: ChainNode, source: roadmap.projects.node / nodeCands, status: '置信度 高/中/低'}
+  # 事件
+  concerns:        {from: Event, to: [IndustryNode, Enterprise], source: 感知对象识别（NodeLinker · 主体挂接 · 概念词）, params: [via, role]}
+
+# ------------------------------------------------------------------ 函数（世界按什么规律运转；实现都在已有代码里，这里只登记）
+functions:
+  chain_score:      {impl: industrial_agentic_rag_web/js/plan_engine.js#chainScore, in: RoadmapChain, out: 链位势得分与评级, status: C}
+  shortfall:        {impl: industrial_agentic_rag_web/js/plan_engine.js#shortfall, in: RoadmapChain, out: 达标缺口与靶点, status: C}
+  conduct:          {impl: industrial_agentic_rag_web/js/simulation.js#simConduct, in: '情景（小类 · 锚点概念 · 强度 · 持续期）', out: 逐期影响, status: 'C（参数 H）'}
+  strategies:       {impl: industrial_agentic_rag_web/js/simulation.js#simEvaluateStrategies, out: 三类应对措施效果与 IOPE 适用性}
+  resilience:       {impl: industrial_agentic_rag_web/js/simulation.js#simResilience, out: 韧性得分与关键节点}
+  downgrade:        {impl: industrial_agentic_rag_web/js/wse_core.js#downgrade, in: 概念影响强度, out: 链内节点降档（κ↓ 我方设定）}
+  plan_under_shock: {impl: industrial_agentic_rag_web/js/wse_core.js#planUnderShock, out: 冲击下的链评级}
+  link_objects:     {impl: zhilian-news-graph/backend/app/news_graph_domain/node_linker.py#NodeLinker.link, in: 资讯文本, out: 平台节点与企业}
+  event_to_scenario: {impl: world_bridge/bridge/scenario.py#build, rule: world_bridge/ontology/industry_event_ontology.yaml}
+
+# ------------------------------------------------------------------ 行动（链见 12 类；建议的 action 字段必须取自这里）
+actions_source: industrial_agentic_rag_web/js/data_wse.js#lianjian_actions
+
+# ------------------------------------------------------------------ 外围（不进内核）
+periphery:
+  Signal:   {app: 感知, contract: world_bridge/contracts/signal.schema.json,   meaning: 事件落到对象上的记录}
+  Finding:  {app: 分析, store: out/findings.json, meaning: 监测与预警结论，每条可追溯到信号}
+  Scenario: {app: 推演, contract: world_bridge/contracts/scenario.schema.json}
+  Outcome:  {app: 推演, contract: world_bridge/contracts/outcome.schema.json, store: out/scenario_space/}
+
+# ------------------------------------------------------------------ 数据来源（连接：只读，不复制修改）
+sources:
+  platform.chain_table:          zhilian-news-graph/data/ontology_export/产业链表-official-v1-r1.xlsx
+  platform.enterprise_products:  zhilian-news-graph/data/ontology_export/企业产品表-official-v1-r1.xlsx
+  lianjian.concepts:             industrial_agentic_rag_web/js/data_lianjian.js#concepts
+  lianjian.edges:                industrial_agentic_rag_web/js/data_lianjian.js#edges
+  lianjian.actions:              industrial_agentic_rag_web/js/data_wse.js#lianjian_actions
+  roadmap.chains:                industrial_agentic_rag_web/js/data_plan.js#chains
+  roadmap.projects:              industrial_agentic_rag_web/js/data_plan.js#projects
+  roadmap.bridge:                industrial_agentic_rag_web/js/data_wse.js#bridge
+  awareness.event_types:         zhilian-news-graph/graphiti_news_pipeline/config/extraction_event_types.yaml
+  awareness.articles:            zhilian-news-graph/tmp/quality_datasets/aligned-v2-20260906-gold-aligned/extraction.jsonl
+  awareness.event_clusters:      world_bridge/data/samples/demo_event_clusters.json   # 演示；线上用 GET /api/v1/news-graph/event-clusters 导出
+not_used:
+  - 产品概念表（平台）：2422 概念的「映射节点」全为空，无法用作身份对照
+  - 节点关系表（平台）：0 行
+  - 链见 L1—L5（4609 节点）：与平台本体同名 L4 仅 282 / 905，作为对照证据保留在推演侧，不另建对象

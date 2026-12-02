@@ -1,0 +1,78 @@
+# 平台配置：事件类型词表。初值取自 zhilian-news-graph/graphiti_news_pipeline/config/extraction_event_types.yaml（2026-12-01 快照），此后由本平台维护。
+
+# 事件抽取类型词表（归一化用）
+#
+# 为什么单独一份：
+#   event_type_ontology.yaml 是"生命周期"词表（上市筹备/量产/投产/交付/召回），
+#   只描述状态的先后推进，不覆盖融资、合作、技术突破等抽取场景。
+#   那份词表被 successor 校验依赖，往里加类型会牵动生命周期判断，所以分开。
+#
+# 用途：
+#   1. 压缩提示词把词表发给模型，要求事件类型只能从这里选
+#   2. 后处理把模型输出的自由类型（model_leak / api_launch / 产品发布 / launch）
+#      归一到 canonical
+#
+# 归一化规则：先按 aliases 精确匹配（忽略大小写、空格、下划线），
+# 匹配不上再按关键词包含匹配，仍匹配不上归到「其他」。
+#   ——模型自创新词不可避免，与其留着一屏各不相同的类型，不如收进「其他」，
+#     至少聚合和筛选是可用的。
+
+version: extraction_event_types_v1
+default: 其他
+
+types:
+  - canonical: 产品发布
+    aliases: [发布, 新品发布, product launch, product release, launch, 产品上线]
+  - canonical: 模型发布
+    aliases: [模型上线, 模型更新, model launch, model release, api_launch,
+              api发布, 模型开源, 权重开源, 开源模型发布]
+  - canonical: 产品发售
+    aliases: [正式发售, 开售, 预售, product sale, on sale, 上市发售]
+  - canonical: 技术突破
+    aliases: [技术发布, 技术进展, 技术发现, 技术演示, capability_demo,
+              research_method_proposal, benchmark_result, 性能突破, 成果发布]
+  - canonical: 标准发布
+    aliases: [标准采纳, standard, 标准制定, 认证获得, 安全可靠认证, 标准发布]
+  - canonical: 融资完成
+    aliases: [融资, 完成融资, financing_round, funding, 天使轮, A轮, Pre-A轮,
+              战略投资, 追加融资]
+  - canonical: 上市
+    aliases: [IPO, 挂牌, 港股上市, 赴港上市, listing, 上市筹备]
+  - canonical: 并购
+    aliases: [收购, 被收购, acquisition, merger, 合并]
+  - canonical: 合作
+    aliases: [战略合作, 签约, 达成合作, partnership, collaboration,
+              joint_model_development, 联合开发, research_collaboration]
+  - canonical: 订单中标
+    aliases: [中标, 订单, 采购, 框架协议, contract, order, 集采]
+  - canonical: 量产
+    aliases: [开始量产, 实现量产, mass production, 规模化量产]
+  - canonical: 投产
+    aliases: [工厂投产, 项目投产, 产线投产, 下线]
+  - canonical: 交付
+    aliases: [开始交付, 产品交付, 交付使用, delivery]
+  - canonical: 产能变化
+    aliases: [扩产, 减产, 产能扩张, capacity expansion, 产线扩建, 停产]
+  - canonical: 价格调整
+    aliases: [涨价, 降价, 提价, 调价, price change, pricing_announcement,
+              price_increase, price_cut, 促销, promotion]
+  - canonical: 市场表现
+    aliases: [市场份额, 销量, 市占率, market share, sales, 出货量, 营收, 业绩]
+  - canonical: 产品召回
+    aliases: [召回, recall, 缺陷召回]
+  - canonical: 人事变动
+    aliases: [离职, 入职, 任命, 辞任, 高管变动, appointment, resignation, 人事调整]
+  - canonical: 组织调整
+    aliases: [架构调整, 重组, 组织变革, restructuring, 裁员, layoff]
+  - canonical: 安全事故
+    aliases: [起火, 爆炸, 事故, 数据泄露, security_incident, 漏洞披露, vulnerability,
+              断供, outage]
+  - canonical: 诉讼监管
+    aliases: [诉讼, 起诉, 调查, 处罚, 禁用, 出口管制, lawsuit, investigation,
+              export_control, 制裁, 仲裁]
+  - canonical: 政策发布
+    aliases: [政策出台, 政策发布, 新规, policy, 指导意见, 管理办法, 规划发布]
+  - canonical: 获奖
+    aliases: [获奖, 获评, award, 入选, 榜单]
+  - canonical: 其他
+    aliases: [other, unknown, 其他, 未分类]

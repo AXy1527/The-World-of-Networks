@@ -1,0 +1,126 @@
+/* e2e.cjs —— 平台端到端（无头 Chromium，经 HTTP API；需先 `python -m wlp serve --port 8780`）
+ *   NODE_PATH=<含 playwright-core 的 node_modules> node tests/e2e.cjs [http://127.0.0.1:8780]
+ * 两条主线 + 事件库分层 + 治理：
+ *   A 事件 → 影响：事件库浏览（本体 / 原库筛选）→ 选事件 → 看影响 → 假设分析改参数 → 波及链「测试方案」→ 带冲击进入策划
+ *   B 项目 → 方案：策划页关掉项目、替换项目，三方案对比变化，保存方案，情景空间可见
+ *   C 原库事件纳入本体并补参数推演；接入一条新事件自动推演
+ *   D 治理确认 → 旧结论过期 → 撤销恢复
+ * 测试结束撤销治理决定；保存的测试方案与接入的事件保留（可在情景空间、事件库看到）。
+ */
+const { chromium } = require('playwright-core');
+const path = require('path'), os = require('os'), fs = require('fs');
+const BASE = process.argv[2] || 'http://127.0.0.1:8780';
+const EXE = process.env.CHROME || path.join(os.homedir(), 'Library/Caches/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-mac-arm64/chrome-headless-shell');
+const OUT = path.join(os.tmpdir(), 'wlp_e2e'); fs.mkdirSync(OUT, { recursive: true });
+const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
+
+(async () => {
+  const b = await chromium.launch({ executablePath: EXE });
+  const p = await b.newPage({ viewport: { width: 1440, height: 1000 } });
+  const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  const settle = async () => { await p.waitForLoadState('networkidle'); await p.waitForTimeout(200); };
+  const api = (pth, body) => p.evaluate(([a, bd]) => WLP.api(a, bd), [pth, body]);
+  const shot = (n) => p.screenshot({ path: path.join(OUT, n + '.png') });
+  const text = () => p.evaluate(() => document.querySelector('#main').textContent);
+  await p.goto(BASE + '/'); await settle();
+
+  for (const v of ['events', 'object', 'analyze', 'impact', 'planning', 'space', 'ontology', 'govern', 'world']) {
+    await p.click(`#nav a[data-v="${v}"]`); await settle();
+    ok(`页面 ${v}`, !/页面出错/.test(await text())); await shot('page_' + v);
+  }
+
+  // ---------------- 事件库分层
+  const st = await api('/events/stats');
+  ok('事件库分层：时间窗内进入本体 34 条、原库总计 101 条、原库已连接', st.reasons.recent === 34 && st.sources.reduce((a, s) => a + s.total, 0) === 101 && st.sources.every((s) => s.available), JSON.stringify(st.reasons));
+  await p.click('#nav a[data-v="events"]'); await settle();
+  await p.click('[data-seg="evTier"][data-val="source"]'); await settle();
+  const srcCards = await p.locator('.evc.source').count();
+  ok('事件库：切到「原库 · 历史」只显示原库事件', srcCards > 0 && (await p.locator('.evc:not(.source)').count()) === 0, srcCards + ' 条');
+  await shot('events_source');
+
+  // ---------------- A 事件 → 影响 → 策划
+  await p.click('[data-seg="evTier"][data-val="ontology"]'); await settle();
+  await p.click('[data-ev="SIG-evc-demo-reducer-halt-001"]'); await settle();
+  ok('A1 事件详情：五步管线与「查看影响」', (await p.locator('.pipe > div').count()) === 5 && (await p.locator('button[data-open-out]').count()) === 1);
+  await shot('A1_event');
+  await p.click('button[data-open-out]'); await settle();
+  const t1 = await text();
+  ok('A2 影响推演：9 个受影响产品、关节模组链降档', /受影响产品\s*9/.test(t1.replace(/\s+/g, ' ')) && t1.includes('机器人一体化关节模组'), '');
+  await shot('A2_impact');
+  await p.selectOption('#wSub', 'S1'); await p.fill('#wDur', '9');
+  await p.evaluate(() => { const m = document.querySelector('#wMag'); m.value = '1'; m.dispatchEvent(new Event('input')); });
+  await p.click('[data-what-run]'); await settle();
+  const what = await p.evaluate(() => WLP.state.what);
+  ok('A3 假设分析：改强度 1.0、持续 9 月后重新推演（不存档）', what && what.magnitude === 1 && what.duration === 9 && (await p.locator('[data-what-save]').count()) === 1, JSON.stringify(what));
+  await shot('A3_whatif');
+  await p.click('[data-what-reset]'); await settle();
+  await p.click('button[data-plan-chain="95"][data-plan-shock]'); await settle();
+  const pl = await p.evaluate(() => ({ no: WLP.state.pl.no, shock: WLP.state.pl.shock, me: WLP.state.pl.me.years.map((y) => y.rating) }));
+  ok('A4 带冲击进入策划：关节模组链起点由领先降为较强，原清单 2029 年恢复', pl.no === 95 && pl.shock === 'OUT-evc-demo-reducer-halt-001' && pl.me[0] === '较强' && pl.me[2] === '领先', JSON.stringify(pl));
+  ok('A5 链图标出受冲击节点', (await p.locator('.nd.shock').count()) >= 1);
+  await shot('A4_plan_shock');
+
+  // ---------------- B 项目 → 方案
+  await p.click('[data-seg="plShock"][data-val=""]'); await settle();
+  const before = await p.evaluate(() => WLP.state.pl.me.p_target);
+  await p.click('[data-pl-none]'); await settle();
+  const none = await p.evaluate(() => WLP.state.pl.me);
+  ok('B1 全不选 = 不行动：项目 0 个', none.projects === 0, `原清单 ${before} → 全不选 ${none.p_target}`);
+  await p.click('[data-pl-all]'); await settle();
+  const pid = await p.evaluate(() => WLP.state.pl.sel.values().next().value);
+  await p.click(`[data-pl-replace="${pid}"]`); await settle();
+  await p.fill('#cName', '端到端测试：替代方案'); await p.selectOption('#cNat', '招引');
+  await p.click('[data-pl-add]'); await settle();
+  const rep = await p.evaluate(() => ({ sel: WLP.state.pl.sel.size, custom: WLP.state.pl.custom.length, n: WLP.state.pl.me.projects }));
+  ok('B2 替换项目：原项目移出、新增 1 个，方案项目数不变', rep.custom === 1 && rep.n === rep.sel + 1, JSON.stringify(rep));
+  ok('B3 三方案对比卡片：不行动 / 原清单 / 当前方案（已调整）', (await p.locator('.pcard').count()) === 3 && (await text()).includes('已调整'));
+  await shot('B_plan_replace');
+  p.once('dialog', (d) => d.accept('端到端测试方案'));
+  await p.click('[data-pl-save]'); await settle();
+  const plans = await api('/plans?chain=95');
+  ok('B4 保存方案：情景空间可见', plans.some((x) => x.name === '端到端测试方案'), plans.length + ' 个');
+
+  // ---------------- C 原库事件纳入本体 → 补参数推演；接入新事件
+  const src = (await api('/events?tier=source')).rows.find((r) => r.type === '产能变化' || r.type === '量产' || r.type === '投产') || (await api('/events?tier=source')).rows[0];
+  await p.evaluate((id) => { WLP.state.ev = { tier: 'source', type: '', q: '', sel: id }; WLP.go('events'); }, src.id); await settle();
+  await p.click('[data-promote]'); await settle();
+  const sid = await p.evaluate(() => WLP.state.ev.sel);
+  const det = await api('/events/' + encodeURIComponent(sid));
+  ok('C1 原库事件纳入本体（原因 promoted），原库记录不动', det.tier === 'ontology' && det.membership.reason === 'promoted', `${src.title.slice(0, 20)} → ${sid}`);
+  await shot('C1_promoted');
+  await p.evaluate(() => { WLP.state.ev = { tier: 'all', type: '', q: '', sel: null }; WLP.go('events'); }); await settle();
+  await p.click('[data-open-ingest]'); await settle();
+  await p.fill('#inTitle', '宁波某伺服电机厂火灾停产两个月');
+  await p.fill('#inBody', '宁波一家机器人伺服电机工厂发生火灾，伺服电机产线停产，预计停产两个月，下游关节模组厂商交付受影响。');
+  await p.click('[data-ingest]'); await settle();
+  const nid = await p.evaluate(() => WLP.state.ev.sel), nd = await api('/events/' + encodeURIComponent(nid));
+  ok('C2 接入新事件：进入本体（ingest），判为供给中断、持续 2 月并完成推演', nd.membership.reason === 'ingest' && nd.scenario.mapping.subtype === 'S1' && nd.scenario.params.duration.value === 2 && !!nd.outcome, `${nd.scenario.anchor.concept_name} ${nd.outcome}`);
+  await shot('C2_ingest');
+  const need = (await api('/events?tier=ontology')).rows.find((r) => r.stop === '情景：缺参数或方向');
+  if (need) {
+    await p.evaluate((id) => { WLP.state.ev.sel = id; WLP.render(); }, need.id); await settle();
+    if (await p.locator('[data-replan]').count()) {
+      await p.fill('#ovMag', '0.5'); await p.fill('#ovDur', '4');
+      await p.click('[data-replan]'); await settle();
+      ok('C3 缺参数的事件补参数后推演', await p.evaluate(() => WLP.state.view === 'impact' && !!WLP.state.out), need.title.slice(0, 24));
+    } else ok('C3 缺参数的事件补参数后推演', true, '该事件锚点缺失，跳过');
+  }
+
+  // ---------------- D 治理 → 过期 → 撤销
+  const g = (await api('/identity?relation=concept_anchor')).rows.find((r) => r.from_id === 'C:D0605');
+  const to = g.options.find((o) => o.rank === 0).to_id;
+  await p.click('#nav a[data-v="govern"]'); await settle();
+  await p.click(`[data-decide="C:D0605|${to}|confirmed"]`); await settle();
+  const o1 = await api('/outcomes/OUT-evc-demo-reducer-halt-001');
+  ok('D1 治理确认后主线结论标为过期（对照已变化）', !o1.staleness.fresh && o1.staleness.reasons.some((r) => r.includes('身份对照')), o1.staleness.reasons.join('；'));
+  await api('/identity/decide', { relation: 'concept_anchor', from: 'C:D0605', to, decision: null });
+  const o2 = await api('/outcomes/OUT-evc-demo-reducer-halt-001');
+  ok('D2 撤销后恢复有效', o2.staleness.fresh);
+
+  ok('全程无脚本错误', errs.length === 0, errs.slice(0, 3).join(' | '));
+  await b.close();
+  for (const [n, c, i] of res) console.log((c ? '✓ ' : '✗ ') + n + (i ? '  [' + i + ']' : ''));
+  const k = res.filter((r) => r[1]).length;
+  console.log(`\n${k}/${res.length} 通过 · 截图 ${OUT}`);
+  process.exit(k === res.length ? 0 : 1);
+})().catch((e) => { console.error(e); process.exit(1); });

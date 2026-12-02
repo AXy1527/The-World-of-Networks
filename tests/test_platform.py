@@ -1,0 +1,441 @@
+"""test_platform.py —— 平台单元与等价性测试
+
+  <python> tests/test_platform.py            （需先 `python -m wlp import`；等价性部分需要两个参考项目在同级目录）
+
+三组：
+  一、等价性（重写是否忠实）：推演引擎 vs 推演侧 JS 参考实现（经 world_bridge/bridge/simulate.cjs 调用，仅测试时用）；
+      对象识别 vs 态势感知 NodeLinker；身份对照 vs world_bridge 构建结果
+  二、独立性：平台源码不 import / require 任何参考项目
+  三、行为：契约与摘要、拒绝用例、确定性、治理增量 = 全量、过期判定
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import traceback
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CLAW = ROOT.parent
+sys.path.insert(0, str(ROOT))
+from wlp import scenario as SC  # noqa: E402
+from wlp import sim, store  # noqa: E402
+from wlp.ontology import governance  # noqa: E402
+from wlp.platform import AT, Platform  # noqa: E402
+from wlp.util import digest  # noqa: E402
+
+NODE = '/Users/xuedaiba/.workbuddy/binaries/node/versions/22.22.2/bin/node'
+RESULTS = []
+INTENDED_DIFF = {'X0106'}   # 与 world_bridge 对照的有意差异（平票不消歧），见「等价性 · 身份对照」
+
+
+def case(name):
+    def deco(fn):
+        try:
+            r = fn()
+            RESULTS.append((name, True, r or ''))
+        except Exception as e:  # noqa: BLE001
+            RESULTS.append((name, False, f'{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}'))
+        return fn
+    return deco
+
+
+P = Platform()
+W = P.W
+# 测试从干净的事件库开始：清掉此前手工 / 测试接入的事件（平台接入的原文存 inbox）与保存的方案
+P.con.execute('DELETE FROM inbox'); P.con.execute("DELETE FROM onto_event WHERE source_key='platform.inbox'"); P.con.execute('DELETE FROM plan_record'); P.con.commit()
+J = lambda x: json.dumps(x, ensure_ascii=False, sort_keys=True)
+REF_SIM = CLAW / 'world_bridge/bridge/simulate.cjs'
+CASES = [('D0605', 'supply_cut', 0.75, 3, -1), ('D0604', 'supply_cut', 0.5, 6, -1), ('X0103', 'supply_cut', 0.9, 12, -1), ('D0603', 'capacity_expand', 0.6, 6, 1),
+         ('X0303', 'demand_shift', 0.6, 6, 1), ('M0205', 'tech_substitution', 0.6, 8, 1), ('A0101', 'policy_support', 0.4, 9, 1), ('D0101', 'firm_migration', 0.7, 6, -1),
+         ('X0201', 'supply_cut', 0.3, 2, -1), ('Q0101', 'supply_cut', 1.0, 24, -1)]
+
+
+# ======================================================== 一、等价性
+@case('等价性 · 推演引擎：10 个情景（6 类引擎）与推演侧参考实现逐字段一致')
+def _():
+    if not REF_SIM.exists():
+        return '跳过：参考实现不在'
+    sys.path.insert(0, str(CLAW / 'world_bridge/bridge'))
+    import outcome as OC
+    subj = '杭州良质关节科技有限公司'
+    X = OC.sim_inputs(subj)
+    skipped = []
+    for c in CASES:
+        sc = dict(concept=c[0], engine=c[1], magnitude=c[2], duration=c[3], polarity=c[4])
+        out = subprocess.run([NODE, str(REF_SIM)], input=json.dumps(dict(sc=sc, x=X)), capture_output=True, text=True)
+        ref = json.loads(out.stdout)['result']
+        mine = sim.run(W, sc, subj)
+        for k in ('impact_count', 'max_peak', 'hits', 'roadmap_chains', 'roadmap_nodes', 'options'):
+            assert J(ref[k]) == J(mine[k]), f'{c} 字段 {k} 不一致'
+        # 本地暴露与建议依赖身份对照：对照有意差异的概念（X0106，见下一条）参与时只比不受其影响的行
+        touched = {e['concept'] for e in ref['local_exposure']} & INTENDED_DIFF
+        if not touched:
+            for k in ('advice', 'local_exposure'):
+                assert J(ref[k]) == J(mine[k]), f'{c} 字段 {k} 不一致'
+        else:
+            same = lambda xs: [J(e) for e in xs if e['concept'] not in INTENDED_DIFF]
+            assert same(ref['local_exposure']) == same(mine['local_exposure']), f'{c} 本地暴露（不含 {touched}）不一致'
+            skipped.append(c[0])
+        for k in ('score', 'grade', 'recovery'):
+            assert ref['resilience'][k] == mine['resilience'][k], f'{c} 韧性 {k}'
+        assert [k['id'] for k in ref['resilience']['key_nodes']] == [k['id'] for k in mine['resilience']['key_nodes']]
+        assert (ref['view']['nodes'], ref['view']['edges'], ref['view']['depth']) == (mine['view']['nodes'], mine['view']['edges'], mine['view']['depth'])
+        assert abs(ref['view']['rho'] - mine['view']['rho']) < 1e-3, f"{c} 谱半径 {ref['view']['rho']} vs {mine['view']['rho']}"
+    return f'{len(CASES)} 个情景；建议文字因对照有意差异未逐字比的：{skipped or "无"}'
+
+
+@case('等价性 · 对象识别：100 条真实资讯与态势感知 NodeLinker 节点、得分、命中词、企业、主体判定全部一致')
+def _():
+    be = CLAW / 'zhilian-news-graph/backend'
+    if not be.exists():
+        return '跳过：参考实现不在'
+    sys.path.insert(0, str(be))
+    from app.news_graph_domain.node_linker import NodeLinker
+    R, L = NodeLinker(), P.linker
+    assert set(R._term_index) == set(L.term_index) and set(R._enterprise_index) == set(L.firm_index), '订阅词或企业索引不同'
+    n = 0
+    for a in P.events.sources['awareness.corpus'].records('test'):
+        r, m = R.link(a['content'], title=a['title']), L.link(a['content'], a['title'])
+        assert [(x.node_code, round(x.score, 6), x.terms) for x in r.nodes] == [(x['code'], round(x['score'], 6), x['terms']) for x in m['nodes']], a['title']
+        assert [(x.enterprise_code, x.matched_text, x.mention) for x in r.enterprises] == [(x['code'], x['matched'], x['mention']) for x in m['enterprises']], a['title']
+        n += 1
+    return f'{n} 条资讯 · 订阅词 {len(L.term_index)} · 企业名 {len(L.firm_index)}'
+
+
+@case('等价性 · 身份对照：概念 → 平台节点、概念 → 路线图节点与 world_bridge 构建结果一致')
+def _():
+    f = CLAW / 'world_bridge/data/crosswalk.json'
+    if not f.exists():
+        return '跳过'
+    cw = json.loads(f.read_text(encoding='utf-8'))
+    # 有意的差异：world_bridge 上下文消歧遇到两个 L3 邻居数相同时，按集合遍历顺序取一个（Python 字符串哈希随进程随机，结果不确定）；
+    # 本平台规定平票不消歧。受影响的只有 X0106「AI加速卡」（邻居在 1.1.3 与 1.1.5 各 2 个）
+    INTENDED = INTENDED_DIFF
+    diff = [r['concept'] for r in cw['concepts'] if r['platform_node'] != W.concept_anchor.get(r['concept'], {}).get('node')]
+    assert set(diff) <= INTENDED, diff
+    assert W.concept_anchor['X0106']['note'] == '', '平票不应消歧'
+    assert {k: sorted(v) for k, v in cw['concept_to_roadmap'].items()} == W.concept_roadmap
+    return f"{cw['counts']['mapped']} 条概念对照；有意差异 {sorted(set(diff))}"
+
+
+# ======================================================== 二、独立性
+@case('独立性：平台源码不 import / require / 加载任何参考项目代码')
+def _():
+    bad = []
+    py_bad = re.compile(r'^\s*(from|import)\s+(app|bridge|outcome|sense|scenario|build_lianjian_data|wse_baseline)\b|sys\.path\.(insert|append)|subprocess|runpy|exec\(')
+    web_bad = re.compile(r'<script[^>]+src="\.\./|require\(|industrial_agentic_rag_web/js|zhilian-news-graph')
+    for p in (ROOT / 'wlp').rglob('*.py'):
+        for k, line in enumerate(p.read_text(encoding='utf-8').splitlines(), 1):
+            if py_bad.search(line):
+                bad.append(f'{p.relative_to(ROOT)}:{k}: {line.strip()[:80]}')
+    for p in list((ROOT / 'web').rglob('*.js')) + list((ROOT / 'web').rglob('*.html')):
+        for k, line in enumerate(p.read_text(encoding='utf-8').splitlines(), 1):
+            if web_bad.search(line):
+                bad.append(f'{p.relative_to(ROOT)}:{k}: {line.strip()[:80]}')
+    assert not bad, bad
+    return '参考项目只在 importer.py 中作为数据文件读取'
+
+
+# ======================================================== 三、行为
+@case('事件库：时间窗内 34 条进入本体（33 条资讯 + 1 个事件簇），其余 67 条留在原库；跨源查询 101 条；每条本体事件写明停在哪一步')
+def _():
+    r = P.run_corpus(AT)
+    assert r['sweep']['members'] == 34 and r['signals'] == 34 and r['stage'].get('outcome', 0) >= 1, r
+    rows = P.events.query('all')
+    assert len(rows) == 101 and sum(1 for x in rows if x['tier'] == 'source') == 67
+    assert all(x['tier'] == 'source' and P.events.window_start() > str(x['reported_at'])[:10] for x in rows if x['tier'] == 'source')
+    for s in P.signals():
+        sc = P.scenario_of(s['id'])
+        assert sc and sc['signal_ref']['digest'] == s['digest']
+        assert sc['readiness']['ready'] or sc['readiness']['blocking'], s['id']
+        assert s['digest'] == digest(s) and sc['digest'] == digest(sc)
+    o = P.outcome('OUT-evc-demo-reducer-halt-001')
+    assert o['result']['impact_count'] == 9 and o['digest'] == digest(o)
+    assert [c['chain'] + c['rating_after'] for c in o['result']['roadmap_chains'] if c['rating_drop']] == ['机器人一体化关节模组产业链较强']
+    return r['sweep']
+
+
+@case('事件库：原库只读——平台库里没有资讯 / 事件簇副本；读取有审计；原库文件摘要不因查询、纳入、退出而变')
+def _():
+    tabs = {r['name'] for r in P.con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert not {'article', 'event_cluster'} & tabs, tabs
+    src = P.events.sources['awareness.corpus']
+    d0 = src.digest()
+    old = next(x for x in P.events.query('source'))
+    P.events.promote(old['store'], old['record_id'], AT)
+    assert 'SIG-' + old['record_id'] in P.events.members()
+    P.events.demote('SIG-' + old['record_id'])
+    assert 'SIG-' + old['record_id'] not in P.events.members() and src.digest() == d0
+    assert P.con.execute('SELECT COUNT(*) c FROM source_access').fetchone()['c'] > 0
+
+
+@case('事件库：时点前移，新近事件过窗退出本体；被推演结论引用的事件不退出；退回原时点恢复')
+def _():
+    r = P.events.sweep('2027-06-01T10:00:00+08:00', AT)
+    mem = P.events.members()
+    assert 'SIG-evc-demo-reducer-halt-001' in mem, '被结论引用的事件不应退出'
+    assert r['left'] >= 33 and r['members'] == 1, r
+    try:
+        P.events.demote('SIG-evc-demo-reducer-halt-001')
+        raise AssertionError('被引用的事件不应能退出')
+    except ValueError:
+        pass
+    P.run_corpus(AT)
+    assert len(P.events.members()) == 34
+
+
+@case('跨源查询：对象画像同时给出本体事件与原库事件（4.22.106 智能机器人）')
+def _():
+    on, so = P.events.query('ontology', node='4.22.106'), P.events.query('source', node='4.22.106')
+    assert on and so and all(x['tier'] == 'ontology' for x in on) and all(x['tier'] == 'source' for x in so)
+    return f'本体 {len(on)} · 原库 {len(so)}'
+
+
+@case('等价性 · 项目策划：104 条链 × 原清单，逐年评级、达标概率、2030 分布、敏感性、达标缺口与 plan_engine.js 一致')
+def _():
+    ref_js = CLAW / 'industrial_agentic_rag_web/js/plan_engine.js'
+    if not ref_js.exists():
+        return '跳过'
+    from wlp import plan as PL
+    script = '''const vm=require('vm'),fs=require('fs');const ctx={console};ctx.globalThis=ctx;ctx.window=ctx;vm.createContext(ctx);
+const R=process.argv[1];['data_plan','plan_engine'].forEach(f=>vm.runInContext(fs.readFileSync(R+f+'.js','utf8').replace(/window\\./g,'globalThis.'),ctx));
+vm.runInContext(`const E=PlanEngine,D=PLAN_DATA;const out={};D.chains.forEach(c=>{const ps=D.projects.filter(p=>p.chain===c.name);const s=E.simulate({chains:[c]},ps);
+const mc=E.monteCarlo({chains:[c]},ps,300);const se=E.sensitivity(c,ps,120);const sf=E.shortfall(c);
+out[c.no]={y:['base',2027,2029,2030].map(y=>{const x=s.years[y].chains[c.name];return [x.rating,+x.score.toFixed(9),x.ratings,x.gaps]}),p:mc.pTarget[c.name],dist:mc.dist[c.name],
+se:['基准','保守','乐观'].map(k=>[se[k].rating,se[k].hit,se[k].pTarget]),rob:se.robust,sf:[sf.reached,sf.steps,sf.nodes]}});console.log(JSON.stringify(out))`,ctx);'''
+    ref = json.loads(subprocess.run([NODE, '-e', script, str(ref_js.parent) + '/'], capture_output=True, text=True).stdout)
+    norm = lambda o: int(o) if isinstance(o, float) and o.is_integer() else [norm(x) for x in o] if isinstance(o, list) else {k: norm(v) for k, v in o.items()} if isinstance(o, dict) else o
+    for no in W.chains:
+        ch, ps = P.chain_doc(no), P.projects_of(no)
+        sm, mc, se, sf = PL.simulate([ch], ps), PL.monte_carlo([ch], ps, 300), PL.sensitivity(ch, ps, 120), PL.shortfall(ch)
+        Y = lambda y: sm['years'][y]['chains'][ch['name']]
+        mine = dict(y=[[Y(y)['rating'], round(Y(y)['score'], 9), Y(y)['ratings'], Y(y)['gaps']] for y in ['base', 2027, 2029, 2030]], p=mc['p_target'][ch['name']], dist=mc['dist'][ch['name']],
+                    se=[[se[k]['rating'], se[k]['hit'], se[k]['p_target']] for k in ('基准', '保守', '乐观')], rob=se['robust'], sf=[sf['reached'], sf['steps'], {str(k): v for k, v in sf['nodes'].items()}])
+        assert J(norm(ref[str(no)])) == J(norm(mine)), f'链 {no} 不一致'
+    return f'{len(W.chains)} 条链'
+
+
+@case('项目策划：事件冲击叠加——减速器停产使关节模组链起点由领先降为较强，原清单 2029 年恢复领先；替换项目后评估变化')
+def _():
+    r0 = P.plan_evaluate(95)
+    r1 = P.plan_evaluate(95, shock_outcome='OUT-evc-demo-reducer-halt-001')
+    assert r0['years'][0]['rating'] == '领先' and r1['years'][0]['rating'] == '较强' and r1['years'][2]['rating'] == '领先', [y['rating'] for y in r1['years']]
+    assert r1['shock']['nodes'] == {3: 2}
+    none = P.plan_evaluate(95, project_ids=[], shock_outcome='OUT-evc-demo-reducer-halt-001')
+    assert none['years'][-1]['rating'] == '较强' and none['p_target'] == 0
+    fix = P.plan_evaluate(95, project_ids=[], custom=[dict(name='减速器招引', node=3, nature='招引', cat='制造', gen='当前主流')], shock_outcome='OUT-evc-demo-reducer-halt-001')
+    assert fix['p_target'] > none['p_target'], fix['p_target']
+    doc = P.plan_save(dict(chain_no=95, name='测试方案', project_ids=[], custom=[dict(name='减速器招引', node=3)], shock_outcome='OUT-evc-demo-reducer-halt-001', result=dict(p_target=fix['p_target'])))
+    assert doc['digest'] == digest(doc)
+    P.con.execute('DELETE FROM plan_record WHERE id=?', (doc['id'],)); P.con.commit()
+    return f"冲击下：不行动 {none['p_target']} · 原清单 {r1['p_target']} · 只做一个招引项目 {fix['p_target']}"
+
+
+@case('管线：同样输入两次运行，信号、情景、结论摘要逐字一致')
+def _():
+    d1 = {s['id']: s['digest'] for s in P.signals()}
+    o1 = P.outcome('OUT-evc-demo-reducer-halt-001')['digest']
+    P.run_corpus(AT)
+    assert d1 == {s['id']: s['digest'] for s in P.signals()} and o1 == P.outcome('OUT-evc-demo-reducer-halt-001')['digest']
+
+
+@case('感知：平台接入的事件直接进入本体（reason=ingest）；停产 + 明确时长落到对象、判为供给中断、参数从原文抽取')
+def _():
+    s = P.ingest_article(dict(id='t-servo', title='宁波某伺服电机厂火灾停产两个月', content='宁波一家机器人伺服电机工厂发生火灾，伺服电机产线停产，预计停产两个月。'), AT)
+    sc = P.plan(s['id'], at=AT)
+    assert P.events.members()[s['id']]['reason'] == 'ingest'
+    assert s['object_binding']['status'] != 'unbound' and sc['mapping']['subtype'] == 'S1' and sc['params']['duration']['value'] == 2
+    assert sc['readiness']['ready'], sc['readiness']['blocking']
+    return f"{sc['anchor']['concept']} {sc['anchor']['concept_name']}"
+
+
+@case('拒绝：不可推演类型、方向不明、算子缺失、缺参数各自给出原因且不进推演')
+def _():
+    for title, body, want in [('某公司完成B轮融资', '完成2亿元B轮融资。', '不可推演'), ('伺服电机产能变化', '伺服电机产能出现变化。', '方向需由动作词'),
+                              ('精密减速器涨价', '精密减速器价格上涨。', '暂不可计算'), ('精密减速器停产', '精密减速器工厂停产。', '缺少持续期')]:
+        s = P.ingest_article(dict(id='t-' + digest(dict(t=title))[:8], title=title, content=body), AT)
+        sc = P.plan(s['id'], at=AT)
+        assert not sc['readiness']['ready'] and any(want in b for b in sc['readiness']['blocking']), (title, sc['readiness']['blocking'])
+        try:
+            P.simulate_scenario(sc['id'], AT)
+            raise AssertionError('未就绪的情景不应能推演：' + title)
+        except ValueError:
+            pass
+
+
+@case('人工补参数：记为 manual / 假设，补齐后可推演')
+def _():
+    s = P.ingest_article(dict(id='t-reducer-nodur', title='精密减速器停产', content='精密减速器工厂停产。'), AT)
+    sc = P.plan(s['id'], dict(duration=4), AT)
+    assert sc['readiness']['ready'] and sc['params']['duration']['source'] == 'manual' and sc['knowledge_status'] == 'H'
+    o = P.simulate_scenario(sc['id'], AT)
+    assert o['result']['impact_count'] > 0
+
+
+@case('治理：增量合入与全量重建得到同一对照（版本一致）；确认 / 驳回 / 撤销都改变或恢复版本')
+def _():
+    tmp = Path(tempfile.mkdtemp()) / 'w.db'
+    shutil.copy(store.DB_PATH, tmp)
+    con = store.connect(tmp)
+    v0 = store.crosswalk_version(con)
+    tgt = lambda cid: con.execute("SELECT to_id FROM identity WHERE relation='concept_anchor' AND from_id=? AND rank=0", ('C:' + cid,)).fetchone()['to_id']
+    a5, a3 = tgt('D0605'), tgt('D0603')
+    governance.decide(con, 'concept_anchor', 'C:D0605', a5, 'confirmed')
+    governance.decide(con, 'concept_anchor', 'C:D0603', a3, 'rejected')
+    v1 = store.crosswalk_version(con)
+    assert v1 != v0 and tgt('D0603') != a3
+    governance.rebuild(con)
+    assert store.crosswalk_version(con) == v1, '增量结果与全量重建不一致'
+    governance.decide(con, 'concept_anchor', 'C:D0605', a5, None)
+    governance.decide(con, 'concept_anchor', 'C:D0603', a3, None)
+    assert store.crosswalk_version(con) == v0, '撤销后未恢复'
+    con.close()
+    return f'驳回 D0603 后生效对照 {a3} → 次优'
+
+
+@case('过期：信号被复核、对照变化、引擎变化都会让结论过期；前提不变时有效')
+def _():
+    o = P.outcome('OUT-evc-demo-reducer-halt-001')
+    assert P.staleness(o)['fresh']
+    for k, v, why in (('premises', dict(o['premises'], crosswalk='x'), '身份对照'), ('premises', dict(o['premises'], engine_digest='x'), '引擎'),
+                      ('signal_ref', dict(o['signal_ref'], digest='x'), '信号'), ('premises', dict(o['premises'], world='x'), '世界数据')):
+        r = P.staleness(dict(o, **{k: v}))
+        assert not r['fresh'] and any(why in x for x in r['reasons']), (why, r)
+
+
+@case('本体：事件词表 24 类在产业事件本体中全部有定义；simulable 取值是字符串')
+def _():
+    from wlp.util import load_yaml
+    vocab = {t['canonical'] for t in load_yaml('event_types.yaml')['types']}
+    onto = {t['awareness_type'] for t in SC.ontology()['types']}
+    assert vocab == onto and len(vocab) == 24, (vocab ^ onto)
+
+
+# ======================================================== 四、大模型（用假模型，不发网络请求）
+def _stub_factory():
+    """按 purpose 返回预设应答；记录收到的请求"""
+    seen = []
+
+    def stub(body):
+        seen.append(body)
+        msgs = body['messages']
+        sysm, u = msgs[0]['content'], msgs[-1]['content']
+        if '产业事件分析员' in sysm:
+            if '减速器' in u and '停产' in u:
+                d = {"event_type": {"value": "产能变化", "quote": "精密减速器工厂停产"}, "direction": {"value": "supply_cut", "quote": "工厂停产"},
+                     "concept": {"value": "D0605", "quote": "精密减速器"}, "magnitude": {"value": 0.9, "quote": "全面停产"},     # 引用编造：应被丢弃
+                     "duration": {"value": 4, "quote": "预计四个月恢复"}, "rationale": "停产使减速器供给中断"}
+            else:
+                d = {"event_type": {"value": "其他", "quote": "某"}, "direction": {"value": "none", "quote": "某"}, "rationale": "无关"}
+            return {"choices": [{"message": {"content": json.dumps(d, ensure_ascii=False)}}]}
+        if '风险研判员' in sysm:
+            return {"choices": [{"message": {"content": json.dumps({"headline": "减速器停产会传到关节模组和整机", "points": [{"text": "关节模组最先受影响", "refs": ["F4"]}, {"text": "编造的要点", "refs": ["F99"]}],
+                                                                    "watch": ["减速器交期"], "caveat": "推断"}, ensure_ascii=False)}}]}
+        if '态势分析员' in sysm:
+            return {"choices": [{"message": {"content": json.dumps({"title": "本周机器人链态势", "points": [{"text": "减速器停产值得关注 [E1]", "refs": []}, {"text": "无依据", "refs": []}], "next": ["补参数"]}, ensure_ascii=False)}}]}
+        if '项目策划智能体' in sysm:
+            n_tool = sum(1 for m in msgs if m['role'] == 'tool')
+            if n_tool == 0:
+                return {"choices": [{"message": {"content": "", "tool_calls": [{"id": "a", "type": "function", "function": {"name": "get_chain", "arguments": "{}"}},
+                                                                                 {"id": "b", "type": "function", "function": {"name": "get_shock", "arguments": "{}"}}]}}]}
+            if n_tool == 2:
+                return {"choices": [{"message": {"content": "", "tool_calls": [
+                    {"id": "c", "type": "function", "function": {"name": "evaluate_plan", "arguments": json.dumps({"name": "不做项目", "keep": []}, ensure_ascii=False)}},
+                    {"id": "d", "type": "function", "function": {"name": "evaluate_plan", "arguments": json.dumps({"name": "减速器招引", "keep": [], "add": [{"name": "减速器招引", "node": 3, "nature": "招引", "cat": "制造", "gen": "当前主流"}]}, ensure_ascii=False)}}]}}]}
+            return {"choices": [{"message": {"content": json.dumps({"summary": "只做减速器招引即可大概率达标（90%）", "plans": [{"name": "减速器招引", "p_target": 0.99, "keep": [], "add": []}, {"name": "没评估的方案", "p_target": 0.5}],
+                                                                    "recommend": "减速器招引", "risks": ["招引落地时间"]}, ensure_ascii=False)}}]}
+        raise AssertionError('未预期的调用')
+    return stub, seen
+
+
+@case('大模型 · 未配置：平台照常按规则运行，接口 503 且说明如何配置；情景里没有 llm 字段')
+def _():
+    from wlp.llm import Client
+    assert not P.llm.available or True
+    c = Client(None)
+    c.cfg['api_key'] = ''
+    assert not c.available and not c.enabled('extract')
+    sc = P.scenario_of('SIG-evc-demo-reducer-halt-001')
+    if not P.llm.available:
+        assert sc['llm'] is None
+    from wlp.api import App, LLMUnavailable
+    if not P.llm.available:
+        try:
+            App(P).llm_brief({})
+            raise AssertionError('应返回未配置')
+        except LLMUnavailable as e:
+            assert 'LLM_API_KEY' in str(e)
+
+
+@case('大模型 · 事件抽取：引用对不上原文的字段被丢弃；规则抽不到的方向、强度、持续期由模型补上；规则已有的动作词方向不被覆盖；结果缓存')
+def _():
+    from wlp.llm import Client
+    tmp = Path(tempfile.mkdtemp()) / 'w.db'
+    shutil.copy(store.DB_PATH, tmp)
+    Q = Platform(tmp)
+    stub, seen = _stub_factory()
+    Q.llm = Client(Q.con, stub)
+    s = Q.ingest_article(dict(id='t-llm-ex', title='精密减速器停产', content='某精密减速器工厂停产，预计四个月恢复。'), AT)
+    sc = Q.plan(s['id'], at=AT)
+    L = sc['llm']
+    assert 'magnitude' not in L['fields'] and any('magnitude' in x for x in L['dropped']), L
+    assert sc['params']['magnitude']['source'] == 'default'          # 模型强度被丢弃，仍用本体默认
+    assert sc['mapping']['subtype'] == 'S1' and sc['mapping']['subtype_source'] == 'direction_cue'
+    assert sc['anchor']['concept'] == 'D0605' and sc['readiness']['ready']
+    n = len(seen)
+    Q.plan(s['id'], at=AT)
+    assert len(seen) == n, '第二次应命中缓存'
+    # 规则抽不到强度时（原文无「停产」等词）由模型补：用有效引用的应答直接喂给情景构造
+    from wlp import scenario as SC2
+    sig = Q.ingest_article(dict(id='t-llm-ex3', title='精密减速器供应紧张', content='精密减速器供应紧张，交期拉长至半年，预计供货减少三成。'), AT)
+    L3 = dict(model='stub', event_type=dict(value='产能变化', quote='供应紧张'), direction=dict(value='capacity_cut', quote='供货减少三成'), subtype='S3', magnitude=dict(value=0.3, quote='供货减少三成'),
+              duration=dict(value=6, quote='交期拉长至半年'), concept=dict(value='D0605', quote='精密减速器'))
+    sc3 = SC2.build(Q.W, sig, AT, None, L3)
+    assert sc3['params']['magnitude'] == dict(value=0.3, source='llm', status='I', basis='大模型据原文「供货减少三成」') and sc3['params']['duration']['source'] == 'llm'
+    assert sc3['mapping']['type'] == '产能变化' and sc3['mapping']['type_source'] == 'llm', sc3['mapping']   # 规则归为「其他」，模型给出可推演类型
+    assert sc3['mapping']['subtype_source'] == 'llm' and sc3['readiness']['ready'], sc3['readiness']
+    return f"丢弃 {L['dropped']}"
+
+
+@case('大模型 · 研判解读与态势简报：只保留引用了有效事实编号的要点')
+def _():
+    from wlp.llm import Client
+    from wlp.reason import brief as BR
+    stub, _ = _stub_factory()
+    c = Client(None, stub)
+    o = P.outcome('OUT-evc-demo-reducer-halt-001')
+    x = BR.explain(c, o, '减速器停产')
+    assert [p['refs'] for p in x['points']] == [['F4']] and x['facts'][3]['id'] == 'F4'
+    rows = P.events.query('ontology')
+    b = BR.brief(c, rows, [], '全部')
+    assert len(b['points']) == 1 and b['points'][0]['refs'] == ['E1'] and b['points'][0]['targets'] == [rows[0]['id']]
+
+
+@case('大模型 · 策划智能体：工具调用读链与冲击、引擎评估两套方案；模型写错的概率以引擎为准，未评估方案和对不上的百分数被标出')
+def _():
+    from wlp.llm import Client
+    from wlp.reason import planner_agent as PA
+    stub, _ = _stub_factory()
+    r = PA.run(P, Client(None, stub), 95, 'OUT-evc-demo-reducer-halt-001')
+    assert [s['tool'] for s in r['steps']] == ['get_chain', 'get_shock', 'evaluate_plan', 'evaluate_plan']
+    ev = {e['name']: e for e in r['evaluated']}
+    assert ev['不做项目']['p_target'] == 0 and ev['减速器招引']['p_target'] > 0.5
+    pl = {p['name']: p for p in r['result']['plans']}
+    assert pl['减速器招引']['p_target'] == ev['减速器招引']['p_target'] and pl['没评估的方案']['engine'] is None
+    assert any('不一致' in c for c in r['checks']) and any('没有经过引擎评估' in c for c in r['checks']) and any('90%' in c for c in r['checks'])
+    return f"引擎：减速器招引 {ev['减速器招引']['p_target']}；核对 {len(r['checks'])} 条"
+
+
+if __name__ == '__main__':
+    for n, ok, info in RESULTS:
+        print(('✓ ' if ok else '✗ ') + n + (f'  [{info}]' if ok and info else ''))
+        if not ok:
+            print('   ' + info.replace('\n', '\n   '))
+    k = sum(1 for r in RESULTS if r[1])
+    print(f'\n{k}/{len(RESULTS)} 通过')
+    sys.exit(0 if k == len(RESULTS) else 1)

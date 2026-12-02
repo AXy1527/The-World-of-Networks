@@ -1,0 +1,215 @@
+# 产业事件本体（industry_event_ontology v0.1）
+#
+# 位置：网链世界模型里「感知」和「推演」交界的那一层本体。
+#   感知侧（zhilian-news-graph）把资讯抽成 EventMention / EventCluster，事件类型来自
+#     graphiti_news_pipeline/config/extraction_event_types.yaml（24 个规范类型）。
+#   推演侧（industrial_agentic_rag_web）只认「情景」：小类（S1 供给中断 …）+ 锚点 + 幅度 + 持续期，
+#     情景小类来自 tools/build_wse_spec.py 的 SUBTYPES。
+#   本文件规定：一个事件类型在什么条件下可以变成哪种情景，变不了时缺什么。
+#
+# 三条原则（第一性原理）：
+#   1. 事件是事实，情景是假设。事件类型只给「默认」情景小类；幅度与持续期必须来自证据
+#      （资讯里的数字）或人工补充，不能由类型推出来。没有就标 needs，不编。
+#   2. 方向由「事件 × 角色」决定，不由事件类型单独决定。同一条「产能变化」，扩产是 S2，停产是 S1；
+#      所以用 direction_cues（资讯中的动作词）消歧，消歧不了就留给人。
+#   3. 不是每个事件都能推演。融资、人事、获奖等没有沿产业链传导的物理机制，标 not_simulable，
+#      只进分析（结论），不进推演（情景）。这比硬塞一个情景更诚实。
+#
+# 字段：
+#   awareness_type  感知侧规范事件类型（extraction_event_types.yaml 的 canonical）
+#   family          事件族（与推演侧 dynamic_store.js 的 6 族一致）
+#   simulable       "yes" / "conditional" / "no"（加引号：YAML 1.1 会把裸 yes/no 解析成布尔值）
+#   scenario        默认映射：subtype（情景小类）、engine（推演引擎类型 simulation.js SIM_SCENARIO_TYPES）、polarity
+#   direction_cues  资讯文本中的动作词 → 覆盖默认 subtype（解决同一事件类型正反两个方向）
+#   anchor_role     冲击作用在事件的哪个角色上（subject / object）
+#   needs           转为情景前必须具备的参数；evidence_patterns 用于从原文中抽取（抽不到就留空待补）
+
+version: industry_event_ontology_v0.1
+source_vocab:
+  awareness: zhilian-news-graph/graphiti_news_pipeline/config/extraction_event_types.yaml#extraction_event_types_v1
+  simulation: industrial_agentic_rag_web/tools/build_wse_spec.py#SUBTYPES
+
+families:
+  SUP: 产能与供给
+  DMD: 市场与需求
+  TEC: 技术与产品
+  CST: 价格与成本
+  STR: 主体与结构
+  POL: 政策与规制
+
+subtypes:   # 推演侧情景小类（只列本版用到的；engine 为 simulation.js 中可计算的类型）
+  S1: {label: 供给中断, engine: supply_cut, computable: true}
+  S2: {label: 产能扩张, engine: capacity_expand, computable: true}
+  S3: {label: 产能收缩, engine: supply_cut, computable: true, note: 按供给中断口径计算，幅度取收缩比例}
+  D1: {label: 需求扩张, engine: demand_shift, computable: true}
+  D2: {label: 需求收缩, engine: demand_shift, computable: true}
+  T1: {label: 技术替代, engine: tech_substitution, computable: partial}
+  T3: {label: 技术受限, engine: null, computable: false, missing: 需沿 basedOn 反向传导的算子}
+  C1: {label: 成本上升, engine: null, computable: false, missing: 需「单位成本」状态变量}
+  C2: {label: 成本下降, engine: null, computable: false, missing: 需「单位成本」状态变量}
+  L1: {label: 产能迁移, engine: firm_migration, computable: partial}
+  L3: {label: 退出整合, engine: null, computable: false, missing: 需增删节点的结构算子}
+  P1: {label: 政策扶持, engine: policy_support, computable: partial}
+
+params:
+  magnitude:
+    meaning: 冲击强度，0—1 相对量（停产 = 1，减产 30% = 0.3）
+    evidence_patterns: ['(?:减产|限产|降负荷|下调)\s*(\d{1,3})\s*%', '(?:停产|停供|断供|暂停供货|全面停工)']
+    default_when_total_stop: 0.75   # 停产但未说明占比时：我方设定，状态 H（与推演侧韧性检验默认值一致）
+  duration:
+    meaning: 持续期，以「月」为期（推演引擎一期 = 一月）
+    # 「个月」必须出现：「8月」「5月」是日期不是时长（v0.1 的缺陷，会把发布月份当成持续 8 个月）；天数同理排除「8日」这类日期
+    evidence_patterns: ['(\d{1,2}|一|两|二|三|四|五|六|七|八|九|十|十二)\s*个月', '(一|两|二|三|四)\s*个季度', '(\d{1,3})\s*(?:天|个工作日)(?!内发布)']
+
+types:
+  - awareness_type: 安全事故
+    family: SUP
+    simulable: "yes"
+    scenario: {subtype: S1, polarity: -1}
+    anchor_role: subject
+    direction_cues: {}
+    needs: [magnitude, duration]
+    note: 起火、爆炸、断供、宕机——主体供给能力受损，沿供应链向下游传导
+
+  - awareness_type: 产能变化
+    family: SUP
+    simulable: "conditional"
+    scenario: {subtype: null, polarity: 0}
+    anchor_role: subject
+    direction_cues:
+      S1: [停产, 停供, 断供, 停工, 暂停供货, 检修停产]
+      S3: [减产, 限产, 降负荷, 收缩]
+      S2: [扩产, 新增产能, 产能扩张, 扩建, 新产线]
+    needs: [magnitude, duration]
+    note: 方向必须由动作词消歧；扩产与停产在同一个感知类型里
+
+  - awareness_type: 投产
+    family: SUP
+    simulable: "yes"
+    scenario: {subtype: S2, polarity: 1}
+    anchor_role: subject
+    needs: [magnitude]
+  - awareness_type: 量产
+    family: SUP
+    simulable: "yes"
+    scenario: {subtype: S2, polarity: 1}
+    anchor_role: subject
+    needs: [magnitude]
+
+  - awareness_type: 产品召回
+    family: SUP
+    simulable: "yes"
+    scenario: {subtype: S3, polarity: -1}
+    anchor_role: subject
+    needs: [magnitude, duration]
+
+  - awareness_type: 诉讼监管
+    family: POL
+    simulable: "conditional"
+    scenario: {subtype: null, polarity: -1}
+    anchor_role: object
+    direction_cues:
+      S1: [出口管制, 制裁, 禁运, 实体清单, 禁止出口, 停止供货]
+      T3: [专利, 授权受限, 停止授权, 许可]
+    needs: [magnitude, duration]
+    note: 出口管制作用在被管制的产品（客体），而不是发布管制的机构（主体）
+
+  - awareness_type: 订单中标
+    family: DMD
+    simulable: "yes"
+    scenario: {subtype: D1, polarity: 1}
+    anchor_role: object
+    needs: [magnitude]
+  - awareness_type: 交付
+    family: DMD
+    simulable: "yes"
+    scenario: {subtype: D1, polarity: 1}
+    anchor_role: subject
+    needs: [magnitude]
+  - awareness_type: 市场表现
+    family: DMD
+    simulable: "conditional"
+    scenario: {subtype: null, polarity: 0}
+    anchor_role: subject
+    direction_cues:
+      D1: [增长, 上涨, 放量, 创新高, 大增]
+      D2: [下滑, 下降, 萎缩, 砍单, 放缓]
+    needs: [magnitude]
+
+  - awareness_type: 价格调整
+    family: CST
+    simulable: "conditional"
+    scenario: {subtype: null, polarity: 0}
+    anchor_role: subject
+    direction_cues:
+      C1: [涨价, 提价, 上调, 上涨, 攀升]
+      C2: [降价, 下调, 价格战]
+    needs: [magnitude]
+    note: 推演侧尚无「单位成本」状态变量，C1/C2 当前不可计算——如实标出，不改用供给中断代算
+
+  - awareness_type: 技术突破
+    family: TEC
+    simulable: "conditional"
+    scenario: {subtype: T1, polarity: 1}
+    anchor_role: subject
+    needs: [magnitude, replaced_route]
+  - awareness_type: 产品发布
+    family: TEC
+    simulable: "conditional"
+    scenario: {subtype: T1, polarity: 1}
+    anchor_role: subject
+    needs: [magnitude, replaced_route]
+  - awareness_type: 模型发布
+    family: TEC
+    simulable: "conditional"
+    scenario: {subtype: T1, polarity: 1}
+    anchor_role: subject
+    needs: [magnitude, replaced_route]
+
+  - awareness_type: 政策发布
+    family: POL
+    simulable: "conditional"
+    scenario: {subtype: P1, polarity: 1}
+    anchor_role: object
+    needs: [magnitude, target_node]
+
+  - awareness_type: 并购
+    family: STR
+    simulable: "no"
+    reason: 结构变化（节点增删）需要结构算子，推演侧尚未实现
+  - awareness_type: 融资完成
+    family: STR
+    simulable: "no"
+    reason: 资金本身不沿产业链传导；资金用途明确为扩产时，应作为「产能变化」另记一条事件
+  - awareness_type: 上市
+    family: STR
+    simulable: "no"
+    reason: 同融资
+  - awareness_type: 合作
+    family: STR
+    simulable: "no"
+    reason: 合作关系不是冲击；可作为补充依赖边的证据（交本体构建，不进推演）
+  - awareness_type: 人事变动
+    family: STR
+    simulable: "no"
+    reason: 无传导机制
+  - awareness_type: 组织调整
+    family: STR
+    simulable: "no"
+    reason: 无传导机制（裁员导致减产时应另记产能变化）
+  - awareness_type: 获奖
+    family: STR
+    simulable: "no"
+    reason: 无传导机制
+  - awareness_type: 标准发布
+    family: TEC
+    simulable: "no"
+    reason: 需「技术地位」状态变量
+  - awareness_type: 产品发售
+    family: DMD
+    simulable: "no"
+    reason: 发售本身不改变供给或需求结构；放量另记市场表现
+  - awareness_type: 其他
+    family: null
+    simulable: "no"
+    reason: 类型未归一，不能推演
