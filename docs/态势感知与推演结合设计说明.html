@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>态势感知 × 推演结合设计说明 · 网链世界平台</title>
+<style>
+:root{
+  --ink:#16232f; --ink2:#3b4d5e; --muted:#718293; --line:#dde5ec; --bg:#f4f7f9; --paper:#ffffff;
+  --sense:#2f7a86; --sense-bg:#eaf4f4; --sim:#b4772a; --sim-bg:#fbf3e6; --onto:#6a43b0; --onto-bg:#f2ecfb;
+  --plan:#2f7358; --plan-bg:#eaf5ef; --red:#b3453b; --red-bg:#fbecea;
+  --display:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;
+  --body:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.85;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px 80px;display:grid;grid-template-columns:210px minmax(0,1fr);gap:36px}
+/* 封面 */
+.cover{grid-column:1/-1;background:linear-gradient(135deg,#122736 0%,#1d4550 55%,#2f7a86 100%);color:#fff;border-radius:0 0 22px 22px;padding:52px 60px 44px;position:relative;overflow:hidden}
+.cover:after{content:"";position:absolute;right:-90px;top:-120px;width:420px;height:420px;border:1px solid rgba(255,255,255,.13);border-radius:50%;box-shadow:0 0 0 60px rgba(255,255,255,.035),0 0 0 130px rgba(255,255,255,.025)}
+.cover .kicker{font-size:12px;letter-spacing:.24em;color:#9fd3d6;text-transform:uppercase;margin-bottom:14px}
+.cover h1{font-family:var(--display);font-size:38px;line-height:1.3;margin:0 0 12px;font-weight:700;letter-spacing:.01em}
+.cover p{margin:0;color:#c7dbe0;font-size:15px;max-width:760px}
+.cover .meta{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap}
+.cover .meta span{font-size:12px;padding:5px 11px;border:1px solid rgba(255,255,255,.28);border-radius:20px;color:#e5f1f3}
+/* 目录 */
+nav{position:sticky;top:24px;align-self:start;font-size:13px;padding-top:34px}
+nav .t{font-size:11px;letter-spacing:.18em;color:var(--muted);margin-bottom:12px}
+nav a{display:block;color:var(--ink2);text-decoration:none;padding:5px 0 5px 12px;border-left:2px solid var(--line);line-height:1.5}
+nav a:hover{color:var(--sense);border-left-color:var(--sense)}
+main{padding-top:34px;min-width:0}
+section{margin-bottom:52px;scroll-margin-top:20px}
+h2{font-family:var(--display);font-size:26px;margin:0 0 18px;padding-bottom:12px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:12px}
+h2 .no{font-family:var(--mono);font-size:13px;color:var(--sense);letter-spacing:.08em}
+h3{font-size:18px;margin:30px 0 10px;font-weight:700}
+h4{font-size:15px;margin:20px 0 8px;color:var(--ink2)}
+p{margin:10px 0}
+ul,ol{margin:10px 0;padding-left:22px}
+li{margin:5px 0}
+b,strong{font-weight:700}
+code{font-family:var(--mono);font-size:12.5px;background:#eef2f5;padding:1px 5px;border-radius:4px;color:#254a58}
+a{color:var(--sense)}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:22px 26px;margin:16px 0;box-shadow:0 1px 2px rgba(20,40,60,.03)}
+.lead{font-size:16.5px;line-height:1.9}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px;background:var(--paper)}
+th,td{border:1px solid var(--line);padding:8px 11px;text-align:left;vertical-align:top;line-height:1.65}
+th{background:#eef3f6;font-weight:700;color:var(--ink2);font-size:12.5px}
+tbody tr:nth-child(even){background:#fbfcfd}
+td.num{font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+.small{font-size:12.5px;color:var(--muted)}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;font-weight:700;line-height:1.7;white-space:nowrap}
+.t-sense{background:var(--sense-bg);color:var(--sense)}
+.t-sim{background:var(--sim-bg);color:var(--sim)}
+.t-onto{background:var(--onto-bg);color:var(--onto)}
+.t-plan{background:var(--plan-bg);color:var(--plan)}
+.t-red{background:var(--red-bg);color:var(--red)}
+.t-gray{background:#eef2f5;color:var(--ink2)}
+.callout{border-left:4px solid var(--sense);background:var(--sense-bg);padding:13px 18px;border-radius:0 10px 10px 0;margin:16px 0;font-size:14px}
+.callout.warn{border-left-color:var(--sim);background:var(--sim-bg)}
+.callout.risk{border-left-color:var(--red);background:var(--red-bg)}
+.callout .ct{font-weight:700;margin-bottom:4px}
+.kpi{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi .v{font-family:var(--display);font-size:26px;font-weight:700;line-height:1.3}
+.kpi .k{font-size:12px;color:var(--muted)}
+.kpi .d{font-size:12px;color:var(--ink2);margin-top:4px}
+figure{margin:20px 0;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px 18px 12px;overflow:hidden}
+figure svg{display:block;width:100%;height:auto}
+figcaption{font-size:12.5px;color:var(--muted);margin-top:8px;text-align:center}
+.steps{counter-reset:st;list-style:none;padding:0;margin:16px 0}
+.steps>li{counter-increment:st;position:relative;padding:12px 16px 12px 52px;background:var(--paper);border:1px solid var(--line);border-radius:10px;margin-bottom:9px}
+.steps>li:before{content:counter(st);position:absolute;left:14px;top:12px;width:24px;height:24px;border-radius:50%;background:var(--sense);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.steps>li b{color:var(--ink)}
+pre{background:#14222e;color:#dce8ee;border-radius:10px;padding:14px 18px;overflow:auto;font-family:var(--mono);font-size:12px;line-height:1.7}
+pre .c{color:#7fa4ad}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:6px 14px;font-size:13.5px}
+.kv>span:nth-child(odd){color:var(--muted)}
+.footer{border-top:1px solid var(--line);padding-top:18px;margin-top:40px;color:var(--muted);font-size:12.5px}
+@media(max-width:900px){.wrap{grid-template-columns:1fr}nav{display:none}.grid2,.grid3,.grid4{grid-template-columns:1fr}.cover{padding:36px 26px}.cover h1{font-size:28px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="cover">
+  <div class="kicker">WANG LIAN PLATFORM · DESIGN NOTE</div>
+  <h1>态势感知 × 推演结合设计说明</h1>
+  <p>以《网链世界模型设计（1127）》为基准，讲清两件事：态势感知和推演究竟在哪里结合，以及作为结合点的<b>产业事件本体</b>是什么、怎么工作。</p>
+  <div class="meta"><span>版本 v1.0</span><span>2026-12-02</span><span>适用：wanglian_platform v0.2</span><span>状态：已实现并运行</span></div>
+</header>
+
+<nav>
+  <div class="t">目录</div>
+  <a href="#s0">结论先行</a>
+  <a href="#s1">一 · 基准：1127 世界模型</a>
+  <a href="#s2">二 · 平台定位与数据统一</a>
+  <a href="#s3">三 · 产业事件本体（重点）</a>
+  <a href="#s3-1">　3.1 为什么需要它</a>
+  <a href="#s3-2">　3.2 事件库分层</a>
+  <a href="#s3-3">　3.3 本体结构</a>
+  <a href="#s3-4">　3.4 事件 → 情景</a>
+  <a href="#s3-5">　3.5 三段契约与过期</a>
+  <a href="#s3-6">　3.6 完整例子</a>
+  <a href="#s4">四 · 两条使用主线</a>
+  <a href="#s5">五 · 计算与大模型边界</a>
+  <a href="#s6">六 · 口径边界与局限</a>
+  <a href="#s7">七 · 运行现状与落地清单</a>
+  <a href="#s8">八 · 对 1127 三个待定问题的回答</a>
+</nav>
+
+<main>
+
+<section id="s0">
+  <h2><span class="no">00</span>结论先行</h2>
+  <div class="card">
+    <p class="lead"><b>一句话</b>：态势感知回答「现实里发生了什么」，推演回答「接下来会怎样、该怎么办」。这两者语言不通——感知产出的是<b>事件</b>，推演要的是<b>情景</b>（冲击作用在哪个对象上、多大、多久、往哪个方向传导）。平台在两者之间建了一层 <span class="tag t-onto">产业事件本体</span>，负责把事件翻译成可计算的情景；事件本身仍留在生产侧，只有需要推演的新近事件才进入本体。</p>
+    <p class="lead">这是 1127 设计里「<b>在大本体上做子本体</b>」的落地：平台不重建完整产业本体，只在已有世界之上加一层事件语义。推演仍在外围运行，结果存进<b>情景空间</b>，不写回内核。</p>
+  </div>
+
+  <div class="grid3">
+    <div class="kpi"><div class="k">世界对象</div><div class="v">5,190</div><div class="d">产业节点 · 6,831 企业 · 224 产品概念 · 104 条链 · 1,756 链内节点 · 1,006 个项目</div></div>
+    <div class="kpi"><div class="k">产业事件本体</div><div class="v">24 类</div><div class="d">6 个家族 → 12 个情景小类；6 类可直接推演、8 类需判方向、10 类不可推演</div></div>
+    <div class="kpi"><div class="k">事件库</div><div class="v">34 / 100</div><div class="d">34 条进入本体（33 条新近资讯 + 1 个演示事件簇）；原库 100 条资讯始终只读保留，其中 33 条在本体有对象化副本</div></div>
+  </div>
+
+  <h3>三个「接不上」，各补一块</h3>
+  <table>
+    <thead><tr><th style="width:22%">接不上的地方</th><th style="width:38%">问题</th><th>平台怎么补</th></tr></thead>
+    <tbody>
+      <tr><td><b>事件 ≠ 情景</b></td><td>同为「产能变化」，扩产与停产方向相反；融资、并购这类事件根本不会沿产业链传导。事件也没有强度、持续期。</td><td>产业事件本体给 24 类事件逐个标注可推演性、方向词、锚点角色和所需参数；原文动作词判方向，参数抽不到就<b>阻断，不编</b>。</td></tr>
+      <tr><td><b>三套编码对不上</b></td><td>态势感知用平台产业节点编码（<code>4.22.106.5</code>），推演用链见产品概念（<code>D0605</code>）和路线图链节点（<code>C095-N03</code>）。</td><td>三套编码都不改，用<b>身份对照</b>关系连接，对照是治理对象（确认 / 驳回）。概念→平台 136/224 对上，其中只有 20 个规范化同名算「一致」。</td></tr>
+      <tr><td><b>结论会过时</b></td><td>事件可能被复核 / 撤回，对照可能被治理，引擎与世界数据会变；旧结论不能一直当真。</td><td><b>信号 → 情景 → 结论</b>三段用摘要串起来，结论记录五个前提的版本；任一变化即标为过期，可重推对比。</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout"><div class="ct">白话版</div>把产业世界想成一张已经画好的地图（大本体）。态势感知是「外面传来的消息」，推演是「在地图上做沙盘」。消息用的是新闻语言，沙盘要的是坐标、方向和力度。产业事件本体就是那本<b>翻译手册 + 登记表</b>：哪些消息值得上沙盘、翻译成什么、记在哪一格、什么时候作废。</div>
+</section>
+
+<section id="s1">
+  <h2><span class="no">01</span>基准：1127 世界模型设计</h2>
+  <p>《网链世界模型设计-1127》是后续所有设计的基准。它的核心判断是：数字世界不是一堆数据，而是一个<b>有结构的世界</b>——内核是网链本体，规定世界由哪些对象组成、对象怎么关联、按什么规则变化、能发生什么改变；内核之外是运行在这个世界上的应用。</p>
+
+  <figure>
+  <svg viewBox="0 0 900 330" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, sans-serif">
+    <rect x="0" y="0" width="900" height="330" fill="#ffffff"/>
+    <rect x="18" y="40" width="160" height="240" rx="12" fill="#f4f7f9" stroke="#dde5ec"/>
+    <text x="98" y="70" text-anchor="middle" font-size="15" font-weight="700" fill="#16232f">真实世界</text>
+    <text x="98" y="98" text-anchor="middle" font-size="12" fill="#718293">实体 · 关系</text>
+    <text x="98" y="120" text-anchor="middle" font-size="12" fill="#718293">不断发生的事件</text>
+    <rect x="38" y="150" width="120" height="34" rx="8" fill="#eaf4f4" stroke="#2f7a86"/>
+    <text x="98" y="172" text-anchor="middle" font-size="12.5" fill="#2f7a86">资讯 / 事件簇</text>
+    <rect x="38" y="198" width="120" height="34" rx="8" fill="#eaf4f4" stroke="#2f7a86"/>
+    <text x="98" y="220" text-anchor="middle" font-size="12.5" fill="#2f7a86">企业与项目</text>
+
+    <rect x="216" y="20" width="666" height="290" rx="16" fill="#fbfdfe" stroke="#c9d9e2"/>
+    <text x="240" y="46" font-size="13" font-weight="700" fill="#3b4d5e">数字世界</text>
+    <rect x="240" y="60" width="618" height="60" rx="10" fill="#f2ecfb" stroke="#d9c8f2"/>
+    <text x="258" y="84" font-size="12.5" font-weight="700" fill="#6a43b0">外围 · 运行在世界上的应用（只读世界、不修改世界）</text>
+    <text x="258" y="106" font-size="12" fill="#6a43b0">评价与诊断　·　监测与预警　·　问答与检索　·　情景推演　·　项目策划</text>
+    <rect x="240" y="136" width="618" height="154" rx="10" fill="#eef5f7" stroke="#a9c8d2"/>
+    <text x="258" y="160" font-size="12.5" font-weight="700" fill="#1d4550">内核 · 网链本体（决定结构与运转规律）</text>
+    <g font-size="12" fill="#16232f" text-anchor="middle">
+      <rect x="262" y="176" width="130" height="42" rx="8" fill="#ffffff" stroke="#c9d9e2"/><text x="327" y="202">对象：世界里有什么</text>
+      <rect x="404" y="176" width="130" height="42" rx="8" fill="#ffffff" stroke="#c9d9e2"/><text x="469" y="202">关系：怎么相连</text>
+      <rect x="546" y="176" width="130" height="42" rx="8" fill="#ffffff" stroke="#c9d9e2"/><text x="611" y="202">函数：按什么规律</text>
+      <rect x="688" y="176" width="146" height="42" rx="8" fill="#ffffff" stroke="#c9d9e2"/><text x="761" y="202">行动：能发生什么</text>
+      <rect x="262" y="230" width="196" height="42" rx="8" fill="#ffffff" stroke="#c9d9e2"/><text x="360" y="256">设计 · 构建 · 治理</text>
+      <rect x="470" y="230" width="196" height="42" rx="8" fill="#ffffff" stroke="#c9d9e2"/><text x="568" y="256">图引擎（查询 / 遍历 / 函数）</text>
+      <rect x="678" y="230" width="156" height="42" rx="8" fill="#ffffff" stroke="#c9d9e2"/><text x="756" y="256">世界版本</text>
+    </g>
+    <path d="M178 150 L232 150" stroke="#2f7a86" stroke-width="2" marker-end="url(#ar)"/>
+    <text x="205" y="142" text-anchor="middle" font-size="11" fill="#2f7a86">感知</text>
+    <path d="M178 246 L232 246" stroke="#b4772a" stroke-width="2" marker-end="url(#ar2)"/>
+    <text x="205" y="264" text-anchor="middle" font-size="11" fill="#b4772a">结论回到现实</text>
+    <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#2f7a86"/></marker><marker id="ar2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#b4772a"/></marker></defs>
+  </svg>
+  <figcaption>图 1　1127 的整体结构：内核网链本体 + 外围应用；现实变化经感知进入，推演结论回到现实</figcaption>
+  </figure>
+
+  <h3>四种能力的分工（平台必须遵守）</h3>
+  <table>
+    <thead><tr><th>能力</th><th>1127 的定义</th><th>位置</th><th>本平台的落点</th></tr></thead>
+    <tbody>
+      <tr><td><span class="tag t-sense">感知</span></td><td>持续观察真实世界，只记录、不评判；产出<b>信号</b>，每条落到具体对象上</td><td>接触现实处</td><td><code>wlp/sense/</code>：对象识别、事件归一、信号生成；事件库原库只读连接</td></tr>
+      <tr><td><span class="tag t-sense">分析</span></td><td>把信号变成判断，判断可追溯到原始信号；产出<b>结论</b></td><td>外围</td><td><code>wlp/platform.py</code>：三类发现（对象动态 / 冲击监测 / 待人确认）、由推演结论生成的预警规则、态势简报；<code>/api/findings</code>、<code>/api/alerts</code></td></tr>
+      <tr><td><span class="tag t-onto">建模</span></td><td>定对象 / 关系 / 函数 / 行动，把现实投射进来，变更经治理</td><td><b>内核</b></td><td><code>world_schema.yaml</code>、<code>build_world</code> 等价的 <code>importer.py</code>、身份对照治理页</td></tr>
+      <tr><td><span class="tag t-sim">推演</span></td><td>设定一个事件，让影响沿网链传递，给出可执行建议；<b>不修改世界</b></td><td><b>外围</b></td><td><code>wlp/sim/</code>、<code>wlp/plan.py</code>；结果写 <code>outcome</code> 表（情景空间）</td></tr>
+    </tbody>
+  </table>
+
+  <h3>孪生四层：现在做到哪</h3>
+  <div class="grid4">
+    <div class="kpi"><div class="k">① 建得出来</div><div class="v" style="color:var(--plan)">已具备</div><div class="d">世界有结构、可查询：9 类对象、10 类关系，带版本与摘要</div></div>
+    <div class="kpi"><div class="k">② 跟得上</div><div class="v" style="color:var(--plan)">已具备</div><div class="d">资讯按时间窗进入本体并落到对象上；事件被复核可标过期</div></div>
+    <div class="kpi"><div class="k">③ 推得出</div><div class="v" style="color:var(--sim)">部分</div><div class="d">依赖图覆盖 224 概念 / 370 边；12 个小类中 5 类可完整计算、3 类部分可算、4 类缺算子</div></div>
+    <div class="kpi"><div class="k">④ 用得上</div><div class="v" style="color:var(--red)">起步</div><div class="d">结论生成预警规则回送态势感知（默认停用）；执行结果回流尚未实现</div></div>
+  </div>
+  <div class="callout warn"><div class="ct">一条硬约束</div>推演在外围。<b>推演结果、假设参数、保存的方案都不写回内核</b>：世界库里静态表和运行时表分开，<code>reset</code> 只清运行时数据，世界本体与对照保持不变。这是 1127「内外一致」的底线。</div>
+</section>
+
+<section id="s2">
+  <h2><span class="no">02</span>平台定位与数据统一</h2>
+  <h3>定位：不建完整本体，只建子本体</h3>
+  <p>用户定调：平台不需要构建完整本体。前面已有的大本体世界（产业分类、企业、产品依赖图、路线图链与项目）是既成事实，平台只做两件事——<b>把它导入成可查询的世界</b>，以及<b>在它上面建一层产业事件本体</b>作为感知与推演的打通点。</p>
+  <p>另一个约束是「<b>参考代码，不直接引用</b>」：态势感知的 <code>NodeLinker</code> / 订阅词、推演侧的 <code>simulation.js</code> / <code>plan_engine.js</code> / <code>wse_core.js</code> 都被独立重写为 Python。两个原项目与 <code>world_bridge</code> 只在导入数据时作为来源，运行时不加载它们的任何代码。等价性测试覆盖 10 个推演情景、100 条资讯的对象识别和 104 条链的策划计算。</p>
+
+  <h3>数据归纳：8 个来源 → 9 类对象</h3>
+  <table>
+    <thead><tr><th>来源</th><th>内容 / 规模</th><th>在世界里是</th><th>口径</th></tr></thead>
+    <tbody>
+      <tr><td>态势感知 · 产业链表</td><td class="num">5,190 节点（L0—L5）</td><td><code>IndustryNode</code>　<b>产业分类以它为准</b></td><td><span class="tag t-gray">F 事实</span></td></tr>
+      <tr><td>态势感知 · 企业产品表</td><td class="num">6,831 企业 / 61,305 条挂接</td><td><code>Enterprise</code> + <code>attached_to</code></td><td><span class="tag t-red">99.9% 待复核</span></td></tr>
+      <tr><td>链见 · 产品概念与依赖边</td><td class="num">224 概念 / 370 边</td><td><code>ProductConcept</code> + <code>depends_on</code>（推演沿它传导）</td><td><span class="tag t-sim">I / H 未校准</span></td></tr>
+      <tr><td>路线图 · 链与节点</td><td class="num">104 链 / 1,756 节点</td><td><code>RoadmapChain</code>、<code>ChainNode</code>（链位势在此计算）</td><td><span class="tag t-gray">F 事实</span></td></tr>
+      <tr><td>行动方案 · 项目</td><td class="num">1,006 项目</td><td><code>Project</code>（带里程碑、地市、性质、代际）</td><td><span class="tag t-gray">F 事实</span></td></tr>
+      <tr><td>链见 · 12 类行动</td><td class="num">12</td><td><code>ActionType</code>：建议的 <code>action</code> 只能取自这 12 类</td><td><span class="tag t-gray">F 事实</span></td></tr>
+      <tr><td>态势感知 · 事件词表 / 语料</td><td class="num">24 类型 / 100 条资讯</td><td><code>Event</code> → 进入本体后成为信号</td><td><span class="tag t-onto">子本体</span></td></tr>
+      <tr><td>平台新接入 / 演示事件簇</td><td class="num">1 演示簇</td><td>同上，原文存 <code>inbox</code></td><td><span class="tag t-onto">子本体</span></td></tr>
+    </tbody>
+  </table>
+  <p class="small">没有用到的来源：平台产品概念表的「映射节点」列全空、节点关系表 0 行、链见 L1—L5（与平台同名很少）。原因写在 <code>world/manifest.json</code> 的 <code>not_used</code>。</p>
+
+  <h3>身份对照：三套编码互不修改</h3>
+  <p>一个现实对象只有一个全局身份（前缀 + 源编码），例如 <code>P:4.22.106.5</code>、<code>C:D0605</code>、<code>R:C095</code>、<code>N:C095-N03</code>、<code>E:…</code>、<code>J:P0878</code>、<code>V:evc-…</code>。三套编码不互相覆盖，之间用「身份对照」关系连接；对照本身是<b>治理对象</b>，有候选 / 一致 / 确认 / 驳回状态。</p>
+  <table>
+    <thead><tr><th>对照关系</th><th>生效条数</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>concept_anchor</code>　产品概念 → 平台节点</td><td class="num">136（一致 20 / 候选 116）</td><td>只有规范化后同名才算「一致」；名称包含关系只能算候选。依赖邻居所在 L3 用于上下文消歧</td></tr>
+      <tr><td><code>node_anchor</code>　链内节点 → 平台节点</td><td class="num">442（一致 36 / 候选 406）</td><td>路线图链图节点与平台分类挂接</td></tr>
+      <tr><td><code>node_concept</code>　链内节点 → 产品概念</td><td class="num">304 候选</td><td>推演结果要落回链位势，靠这张表</td></tr>
+      <tr><td><code>firm_identity</code>　链图企业简称 → 企业</td><td class="num">357 候选</td><td>2,598 个简称中能在省内唯一识别的部分</td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><div class="ct">治理闭环</div>治理页确认 / 驳回一条对照后<b>立即生效</b>（增量更新，与全量重建结果一致）。对照表版本 = 其内容摘要，所以一旦合入决定，引用旧对照的推演结论自动标为过期，可重推对比。这一步对应 1127 的「治理：变更经提案、审批、版本」。</div>
+</section>
+
+<section id="s3">
+  <h2><span class="no">03</span>产业事件本体（重点）</h2>
+  <p>配置文件是 <code>config/industry_event_ontology.yaml</code>（版本 <code>industry_event_ontology_v0.1</code>），实现分布在 <code>wlp/events.py</code>（事件库）、<code>wlp/sense/signal.py</code>（信号）、<code>wlp/scenario.py</code>（情景）、<code>wlp/platform.py</code>（结论与过期）。它不是一张表，而是<b>四层约定</b>：</p>
+
+  <figure>
+  <svg viewBox="0 0 900 300" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, sans-serif">
+    <rect x="0" y="0" width="900" height="300" fill="#ffffff"/>
+    <g font-size="12.5" fill="#16232f" text-anchor="middle">
+      <rect x="30" y="34" width="190" height="62" rx="10" fill="#f2ecfb" stroke="#d9c8f2"/><text x="125" y="60" font-weight="700" fill="#6a43b0">① 事件库分层</text><text x="125" y="82" font-size="11.5">哪些事件进入本体</text>
+      <rect x="250" y="34" width="190" height="62" rx="10" fill="#f2ecfb" stroke="#d9c8f2"/><text x="345" y="60" font-weight="700" fill="#6a43b0">② 事件类型语义</text><text x="345" y="82" font-size="11.5">24 类 · 6 家族 · 可推演性</text>
+      <rect x="470" y="34" width="190" height="62" rx="10" fill="#f2ecfb" stroke="#d9c8f2"/><text x="565" y="60" font-weight="700" fill="#6a43b0">③ 情景映射</text><text x="565" y="82" font-size="11.5">12 小类 · 方向词 · 引擎</text>
+      <rect x="690" y="34" width="180" height="62" rx="10" fill="#f2ecfb" stroke="#d9c8f2"/><text x="780" y="60" font-weight="700" fill="#6a43b0">④ 参数与口径</text><text x="780" y="82" font-size="11.5">强度 · 持续期 · F/I/H</text>
+    </g>
+    <g stroke="#6a43b0" stroke-width="1.8" fill="none"><path d="M220 65 L248 65" marker-end="url(#a3)"/><path d="M440 65 L468 65" marker-end="url(#a3)"/><path d="M660 65 L688 65" marker-end="url(#a3)"/></g>
+    <rect x="30" y="124" width="840" height="1" fill="#dde5ec"/>
+    <g font-size="12" fill="#16232f" text-anchor="middle">
+      <rect x="30" y="146" width="176" height="52" rx="9" fill="#eaf4f4" stroke="#9fc7cc"/><text x="118" y="168" font-weight="700" fill="#2f7a86">信号 signal</text><text x="118" y="187" font-size="11">只记事实 · 落到对象</text>
+      <rect x="248" y="146" width="176" height="52" rx="9" fill="#fbf3e6" stroke="#dfc190"/><text x="336" y="168" font-weight="700" fill="#b4772a">情景 scenario</text><text x="336" y="187" font-size="11">类型 · 锚点 · 参数 · 就绪</text>
+      <rect x="466" y="146" width="176" height="52" rx="9" fill="#fbf3e6" stroke="#dfc190"/><text x="554" y="168" font-weight="700" fill="#b4772a">推演引擎</text><text x="554" y="187" font-size="11">传导 · 策略 · 韧性 · 链位势</text>
+      <rect x="684" y="146" width="186" height="52" rx="9" fill="#eaf5ef" stroke="#a6cfb8"/><text x="777" y="168" font-weight="700" fill="#2f7358">结论 outcome</text><text x="777" y="187" font-size="11">情景空间 · 不写回内核</text>
+    </g>
+    <g stroke="#b4772a" stroke-width="1.8" fill="none"><path d="M206 172 L246 172" marker-end="url(#a4)"/><path d="M424 172 L464 172" marker-end="url(#a4)"/><path d="M642 172 L682 172" marker-end="url(#a4)"/></g>
+    <path d="M777 208 C777 240 118 240 118 210" stroke="#2f7358" stroke-width="1.6" fill="none" stroke-dasharray="5 4" marker-end="url(#a5)"/>
+    <text x="448" y="254" text-anchor="middle" font-size="11.5" fill="#2f7358">结论的建议 / 预警回到现实；执行结果再被感知（第 4 层，尚未闭环）</text>
+    <text x="450" y="282" text-anchor="middle" font-size="11" fill="#718293">上排 = 本体约定（配置）　·　下排 = 运行时三段契约（数据）</text>
+    <defs><marker id="a3" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#6a43b0"/></marker><marker id="a4" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#b4772a"/></marker><marker id="a5" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#2f7358"/></marker></defs>
+  </svg>
+  <figcaption>图 2　产业事件本体的四层约定，以及它在运行时对应的三段契约</figcaption>
+  </figure>
+
+  <h3 id="s3-1">3.1 为什么需要这一层：事件不等于情景</h3>
+  <p>推演引擎的输入是五个量：<code>{concept, engine, magnitude, duration, polarity}</code>——作用在哪个产品概念上、用哪套算子、冲击多大、持续多久、正负方向。态势感知给的是一条资讯或一个事件簇：<code>{title, content, event_type, subject, object, occurred_at, mentions…}</code>。中间缺三样东西：</p>
+  <ol class="steps">
+    <li><b>类型语义</b>：融资、并购、上市不会沿供应链传导；「产能变化」里既有扩产也有停产；「价格调整」有涨有跌。必须逐类判定能不能推演、往哪个方向。</li>
+    <li><b>对象锚点</b>：资讯说的是「谐波减速器」，推演要在 <code>D0605 精密减速器</code> 上起冲击。中间隔着「资讯用语 → 平台节点 → 产品概念」两次身份对照。</li>
+    <li><b>可计算参数</b>：新闻常写「停产」，但不写减产比例和持续月数。缺参数时要么按本体默认值（标为假设 H），要么阻断等人补，<b>不能默默编一个数</b>。</li>
+  </ol>
+  <p>产业事件本体就是这三件事的<strong>显式登记处</strong>：每个类型写清楚 <code>simulable</code>、方向词、锚点角色、<code>needs</code>；参数写清楚来源与知识状态。这样「为什么这条能推演、那条不能」是可查、可审计、可改的，而不是散落在代码里的 if。</p>
+
+  <h3 id="s3-2">3.2 事件库分层：该留的留，该进的进</h3>
+  <p>参照 OntoFlow / OntoQL 的做法（用户提供的图示）：<b>老事件留在生产侧原库，新事件进入本体</b>。配置在 <code>config/event_store.yaml</code>，实现在 <code>wlp/events.py</code>。</p>
+
+  <figure>
+  <svg viewBox="0 0 900 290" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, sans-serif">
+    <rect x="0" y="0" width="900" height="290" fill="#ffffff"/>
+    <rect x="26" y="40" width="270" height="210" rx="12" fill="#f4f7f9" stroke="#c9d9e2"/>
+    <text x="46" y="68" font-size="14" font-weight="700" fill="#3b4d5e">生产侧 · 原库（只读）</text>
+    <text x="46" y="94" font-size="12" fill="#718293">态势感知资讯库 100 条 · 事件簇库 1 条</text>
+    <rect x="46" y="112" width="230" height="52" rx="8" fill="#ffffff" stroke="#dde5ec"/>
+    <text x="60" y="134" font-size="12" fill="#16232f">历史事件：不搬、不改、不复制</text>
+    <text x="60" y="152" font-size="11.5" fill="#718293">查询时临时识别对象，结果不落库</text>
+    <rect x="46" y="176" width="230" height="52" rx="8" fill="#ffffff" stroke="#dde5ec"/>
+    <text x="60" y="198" font-size="12" fill="#16232f">每次读取写 <tspan font-family="monospace">source_access</tspan> 审计</text>
+    <text x="60" y="216" font-size="11.5" fill="#718293">文件摘要不变（测试覆盖）</text>
+
+    <rect x="372" y="40" width="270" height="210" rx="12" fill="#f2ecfb" stroke="#d9c8f2"/>
+    <text x="392" y="68" font-size="14" font-weight="700" fill="#6a43b0">本体侧 · 产业事件对象</text>
+    <text x="392" y="94" font-size="12" fill="#6a43b0">挂到节点 / 企业 / 产品概念，可推演</text>
+    <rect x="392" y="112" width="230" height="118" rx="8" fill="#ffffff" stroke="#e0d5f2"/>
+    <text x="406" y="134" font-size="12" font-weight="700" fill="#16232f">进入条件（任一）</text>
+    <text x="406" y="156" font-size="11.5" fill="#3b4d5e">recent　　时间窗内（默认 120 天）</text>
+    <text x="406" y="176" font-size="11.5" fill="#3b4d5e">ingest　　平台新接入（原文存 inbox）</text>
+    <text x="406" y="196" font-size="11.5" fill="#3b4d5e">promoted　人工纳入一条历史事件</text>
+    <text x="406" y="216" font-size="11.5" fill="#3b4d5e">pinned　　被推演结论引用，不退出</text>
+
+    <rect x="710" y="40" width="164" height="210" rx="12" fill="#eaf4f4" stroke="#9fc7cc"/>
+    <text x="730" y="68" font-size="14" font-weight="700" fill="#2f7a86">跨源查询</text>
+    <text x="730" y="96" font-size="11.5" fill="#2f7a86">事件库列表 / 对象画像</text>
+    <text x="730" y="116" font-size="11.5" fill="#2f7a86">本体 + 原库一起返回</text>
+    <text x="730" y="146" font-size="11.5" fill="#2f7a86">同一查询接口，</text>
+    <text x="730" y="166" font-size="11.5" fill="#2f7a86">不因存储位置改变</text>
+    <text x="730" y="196" font-size="11.5" fill="#2f7a86">结论引用的事件</text>
+    <text x="730" y="216" font-size="11.5" fill="#2f7a86">可追溯到原文</text>
+
+    <path d="M296 116 L370 116" stroke="#6a43b0" stroke-width="2" marker-end="url(#b1)"/>
+    <text x="333" y="108" text-anchor="middle" font-size="11" fill="#6a43b0">纳入</text>
+    <path d="M370 196 L296 196" stroke="#b3453b" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#b2)"/>
+    <text x="333" y="216" text-anchor="middle" font-size="11" fill="#b3453b">过窗退出</text>
+    <path d="M642 145 L708 145" stroke="#2f7a86" stroke-width="2" marker-end="url(#b3)"/>
+    <path d="M296 145 L708 145" stroke="#c9d9e2" stroke-width="1" stroke-dasharray="4 4" fill="none" opacity="0"/>
+    <defs><marker id="b1" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#6a43b0"/></marker><marker id="b2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#b3453b"/></marker><marker id="b3" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#2f7a86"/></marker></defs>
+  </svg>
+  <figcaption>图 3　事件库分层：原库只读、新近事件进本体、过窗退出、跨源查询合并</figcaption>
+  </figure>
+
+  <table>
+    <thead><tr><th style="width:20%">规则</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><b>进入本体</b></td><td><code>recent</code>（报道时间落在 <code>as_of</code> 前 120 天内）、<code>ingest</code>（平台新接入）、<code>promoted</code>（人工纳入）、<code>pinned</code>（已有结论引用）。进入时生成信号对象，写入 <code>onto_event</code> 表，记录来源库与原因。</td></tr>
+      <tr><td><b>退出本体</b></td><td>只有 <code>recent</code> 且过窗、未被人工纳入、未被结论引用的事件会退出；原库记录不受影响。平台接入的事件没有原库可退，<code>demote</code> 会拒绝。</td></tr>
+      <tr><td><b>追溯保护</b></td><td>结论引用了某条事件，这条事件就不能退出本体、也不能被手工移除——否则结论失去依据。</td></tr>
+      <tr><td><b>原库只读</b></td><td><code>SourceConnector</code> 只提供 <code>records()</code> / <code>get()</code>，没有写方法；按文件摘要缓存解析结果；每次读取写 <code>source_access</code> 审计。</td></tr>
+      <tr><td><b>时间语义</b></td><td>区分 <code>occurred_at</code>（发生）、<code>reported_at</code>（报道）、<code>observed_at</code>（平台得知）；时间窗按报道时间判定，避免「刚发生但晚报道」被误判。</td></tr>
+    </tbody>
+  </table>
+
+  <h3 id="s3-3">3.3 本体结构：24 类事件 → 12 个情景小类</h3>
+  <p>本体的 <b>输入词表</b>来自态势感知的 24 个规范事件类型（<code>config/event_types.yaml</code>，别名归一）；<b>输出口径</b>对齐推演侧的情景小类。24 类按 6 个家族组织，每类登记：</p>
+  <div class="kv" style="margin:12px 0 18px">
+    <span>simulable</span><span><code>"yes"</code> / <code>"conditional"</code> / <code>"no"</code>——可直接推演 / 需判定方向 / 不可推演。<b>必须加引号</b>：YAML 1.1 会把裸 <code>yes/no</code> 解析成布尔值，加载时有防回归检查。</span>
+    <span>scenario</span><span>默认情景小类 + 极性（<code>+1</code> 正向 / <code>−1</code> 负向）</span>
+    <span>direction_cues</span><span>原文动作词 → 小类的映射，例如「停产 / 断供」→ S1、「扩产 / 投产」→ S2、「涨价」→ C1</span>
+    <span>anchor_role</span><span>冲击落在<b>主体</b>（出事的企业 / 工厂）还是<b>客体</b>（被影响的产品 / 对象）</span>
+    <span>needs</span><span>要推演还必须有哪些参数或字段（<code>magnitude</code>、<code>duration</code>、<code>replaced_route</code>、<code>target_node</code>）</span>
+  </div>
+  <p>当前分布：<b>6 类可直接推演、8 类需判方向、10 类不可推演</b>。</p>
+  <table>
+    <thead><tr><th>家族</th><th>事件类型</th><th>可推演性</th><th>默认 / 方向 → 小类</th><th>锚点</th><th>必需</th></tr></thead>
+    <tbody>
+      <tr><td rowspan="5"><b>SUP</b><br>产能与供给</td><td>安全事故</td><td><span class="tag t-plan">yes</span></td><td>S1 供给中断 −</td><td>主体</td><td>强度 · 持续期</td></tr>
+      <tr><td>产能变化</td><td><span class="tag t-sim">conditional</span></td><td>方向词：停产/减产 → S1、S3；扩产 → S2</td><td>主体</td><td>强度 · 持续期</td></tr>
+      <tr><td>投产 / 量产</td><td><span class="tag t-plan">yes</span></td><td>S2 产能扩张 +</td><td>主体</td><td>强度</td></tr>
+      <tr><td>产品召回</td><td><span class="tag t-plan">yes</span></td><td>S3 产能收缩 −</td><td>主体</td><td>强度 · 持续期</td></tr>
+      <tr><td colspan="5" class="small">「产能变化」是最典型的例子：同一类事件里既有供给中断也有扩张，靠动作词消歧；没有动作词就阻断，不猜。</td></tr>
+      <tr><td rowspan="3"><b>DMD</b><br>市场与需求</td><td>订单中标 / 交付</td><td><span class="tag t-plan">yes</span></td><td>D1 需求扩张 +</td><td>客体 / 主体</td><td>强度</td></tr>
+      <tr><td>市场表现</td><td><span class="tag t-sim">conditional</span></td><td>增长 → D1、下滑 → D2</td><td>主体</td><td>强度</td></tr>
+      <tr><td>产品发售</td><td><span class="tag t-red">no</span></td><td colspan="3">不改变供需结构的动作，不进推演</td></tr>
+      <tr><td><b>CST</b><br>价格与成本</td><td>价格调整</td><td><span class="tag t-sim">conditional</span></td><td>涨价 → C1 / 降价 → C2</td><td>主体</td><td>强度</td></tr>
+      <tr><td rowspan="4"><b>TEC</b><br>技术与产品</td><td>技术突破 / 产品发布 / 模型发布</td><td><span class="tag t-sim">conditional</span></td><td>T1 技术替代 +</td><td>主体</td><td>强度 · 被替代路线</td></tr>
+      <tr><td>标准发布</td><td><span class="tag t-red">no</span></td><td colspan="3">—</td></tr>
+      <tr><td colspan="5" class="small">T1 只能「部分可算」；T3 技术受限需要沿 basedOn 反向传导的算子，当前没有。</td></tr>
+      <tr><td rowspan="2"><b>POL</b><br>政策与规制</td><td>政策发布</td><td><span class="tag t-sim">conditional</span></td><td>P1 政策扶持 +</td><td>客体</td><td>强度 · 目标节点</td></tr>
+      <tr><td>诉讼监管</td><td><span class="tag t-sim">conditional</span></td><td>方向词：出口管制 / 制裁 / 禁运 → S1；专利 / 授权受限 / 停止授权 → T3</td><td>客体</td><td>强度 · 持续期</td></tr>
+      <tr><td><b>STR</b><br>主体与结构</td><td>并购 · 融资完成 · 上市 · 合作 · 人事变动 · 组织调整 · 获奖</td><td><span class="tag t-red">no</span></td><td colspan="3">资本与组织事件不沿产品依赖图传导，登记为「不可推演」并写明原因</td></tr>
+      <tr><td class="small">兜底</td><td>其他</td><td><span class="tag t-red">no</span></td><td colspan="3">归一失败时的兜底类型；只有大模型给出可推演类型并附引用时才会改写</td></tr>
+    </tbody>
+  </table>
+
+  <h4>12 个情景小类与可计算性</h4>
+  <table>
+    <thead><tr><th>小类</th><th>名称</th><th>引擎</th><th>可计算性</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td class="num">S1 / S2 / S3</td><td>供给中断 / 产能扩张 / 产能收缩</td><td><code>supply_cut</code> / <code>capacity_expand</code></td><td><span class="tag t-plan">true</span></td><td>沿供应链向下游传导；S3 幅度取收缩比例</td></tr>
+      <tr><td class="num">D1 / D2</td><td>需求扩张 / 需求收缩</td><td><code>demand_shift</code></td><td><span class="tag t-plan">true</span></td><td>从下游向上游逆向传导</td></tr>
+      <tr><td class="num">T1</td><td>技术替代</td><td><code>tech_substitution</code></td><td><span class="tag t-sim">partial</span></td><td>沿替代关系双向传导，口径未完全对齐</td></tr>
+      <tr><td class="num">L1</td><td>产能迁移</td><td><code>firm_migration</code></td><td><span class="tag t-sim">partial</span></td><td>需要企业—节点关系支撑</td></tr>
+      <tr><td class="num">P1</td><td>政策扶持</td><td><code>policy_support</code></td><td><span class="tag t-sim">partial</span></td><td>需要目标节点</td></tr>
+      <tr><td class="num">T3 / L3</td><td>技术受限 / 退出整合</td><td>—</td><td><span class="tag t-red">false</span></td><td>缺反向传导算子 / 缺增删节点的结构算子</td></tr>
+      <tr><td class="num">C1 / C2</td><td>成本上升 / 成本下降</td><td>—</td><td><span class="tag t-red">false</span></td><td>缺「单位成本」状态变量；涨价类事件因此停在算子缺失</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn"><div class="ct">口径边界</div>「不可计算」不是模型判断不出来，而是<b>推演侧还没有对应的状态变量或算子</b>。平台把这些停在正确的一步并写明原因，不会拿供给中断去凑合代替。</div>
+
+  <h3 id="s3-4">3.4 事件 → 情景：五步，每步留痕</h3>
+  <p>实现在 <code>wlp/scenario.py:build()</code>。即使某步阻断，情景对象仍然生成，只是 <code>readiness.ready=false</code> 并写明 <code>blocking</code>，不进推演。</p>
+  <ol class="steps">
+    <li><b>类型归一</b>：态势感知给类型就用别名表归一；离线资讯按标题命中优先、再最早出现、再最长别名的规则兜底。大模型可在规则判为「不可推演 / 其他」而模型给出可推演类型时改写，记 <code>type_source=llm</code>。</li>
+    <li><b>小类与方向</b>：优先级 <b>人工 &gt; 原文动作词 &gt; 大模型 &gt; 本体默认</b>。方向词命中会记下具体词（<code>cue</code>），例如「停产」→ S1。</li>
+    <li><b>锚点</b>：从信号挂接的平台节点（L4 优先，且优先事件客体 / 标题提到的产品）→ 身份对照 → 产品概念。一条资讯可能挂多个节点，用「事件说的是哪个产品」消歧；大模型只能从候选里选，<b>不能新造概念</b>。对照为候选时只警告、不阻断，但结论标为推断。</li>
+    <li><b>参数</b>：强度 <code>magnitude</code>（0—1 相对量）和持续期 <code>duration</code>（月）从原文正则抽；「停产」未说占比时取本体默认 <code>0.75</code>（标为假设 H）；大模型可补规则抽不到的值，但每项必须附原文引用，引用对不上就丢弃。人工补充优先级最高。</li>
+    <li><b>就绪判定</b>：类型可推演 + 小类可计算 + 有锚点 + 参数齐 → <code>ready=true</code>。否则列出 <code>blocking</code>；候选对照、默认值、部分可算只写 <code>warnings</code>。</li>
+  </ol>
+
+  <h4>参数来源与知识状态</h4>
+  <table>
+    <thead><tr><th>来源</th><th>状态</th><th>含义</th></tr></thead>
+    <tbody>
+      <tr><td><code>evidence</code></td><td><span class="tag t-sense">I 推断</span></td><td>原文明确写了比例或「三个月」「两个季度」，正则抽取并记下原句</td></tr>
+      <tr><td><code>llm</code></td><td><span class="tag t-onto">I 推断</span></td><td>模型从原文抽出，附可核验引用；引用找不到即丢弃</td></tr>
+      <tr><td><code>manual</code></td><td><span class="tag t-sim">H 假设</span></td><td>人在页面补参数，明确是假设分析</td></tr>
+      <tr><td><code>default</code></td><td><span class="tag t-sim">H 假设</span></td><td>全面停供按本体设定取 0.75，页面提示「取我方设定值」</td></tr>
+      <tr><td><code>missing</code></td><td><span class="tag t-red">阻断</span></td><td>原文没有、模型也没给出 → 不推演</td></tr>
+    </tbody>
+  </table>
+  <p class="small">整体知识状态按 <code>F &lt; C &lt; I &lt; H</code> 取最弱的一环：只要有一个假设，整个情景就是假设。<code>simulable</code> 的三值和这个值会一路传到结论。</p>
+
+  <h3 id="s3-5">3.5 三段契约与过期判定</h3>
+  <p>感知到推演之间只传三份结构化文档，每份自带 <code>digest</code>（规范化 JSON 的 SHA-256），后一份引用前一份的 id 与摘要：</p>
+  <table>
+    <thead><tr><th style="width:16%">段</th><th>关键字段</th><th>性质</th></tr></thead>
+    <tbody>
+      <tr><td><span class="tag t-sense">signal</span><br><code>wlp.signal</code></td><td><code>id</code>、<code>source{record, record_id, store, review_status}</code>、<code>event{type, title, subject, object, occurred_at, reported_at, observed_at}</code>、<code>object_binding{status, platform_nodes[], enterprises[]}</code>、<code>evidence[]</code>、<code>context</code>、<code>knowledge_status</code>、<code>digest</code></td><td><b>只记事实</b>，不评判。对象识别三路来源（<code>linker</code> / <code>enterprise_product</code> / <code>concept_vocab</code>）各自留痕；都没命中为 <code>unbound</code>，保留但不进推演。</td></tr>
+      <tr><td><span class="tag t-sim">scenario</span><br><code>wlp.scenario</code></td><td><code>signal_ref{id,digest}</code>、<code>ontology{event_ontology, crosswalk, world}</code>、<code>mapping{type, subtype, engine, polarity, simulable, computable, subtype_source, cue}</code>、<code>anchor{platform_node, concept, status, path}</code>、<code>params{magnitude, duration}</code>、<code>llm{}</code>、<code>readiness{ready, blocking, warnings}</code>、<code>knowledge_status</code>、<code>digest</code></td><td><b>翻译结果</b>。每个决定（方向、锚点、参数）都带来源，可被人改；<code>override</code> 记为人工。</td></tr>
+      <tr><td><span class="tag t-plan">outcome</span><br><code>wlp.outcome</code></td><td><code>scenario_ref</code>、<code>signal_ref</code>、<code>request{concept, engine, magnitude, duration, polarity}</code>、<code>premises{engine_digest, world, crosswalk, lianjian}</code>、<code>result{}</code>、<code>options[]</code>、<code>advice[]</code>、<code>limitations[]</code>、<code>digest</code></td><td><b>情景空间里的记录</b>。不写回内核；建议的 <code>action</code> 取自链见 12 类行动，每条带依据。</td></tr>
+    </tbody>
+  </table>
+
+  <figure>
+  <svg viewBox="0 0 900 190" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, sans-serif">
+    <rect x="0" y="0" width="900" height="190" fill="#ffffff"/>
+    <g font-size="12.5" text-anchor="middle" fill="#16232f">
+      <rect x="20" y="34" width="180" height="44" rx="9" fill="#eaf4f4" stroke="#9fc7cc"/><text x="110" y="61" font-weight="700" fill="#2f7a86">signal · digest A</text>
+      <rect x="250" y="34" width="180" height="44" rx="9" fill="#fbf3e6" stroke="#dfc190"/><text x="340" y="61" font-weight="700" fill="#b4772a">scenario · digest B</text>
+      <rect x="480" y="34" width="180" height="44" rx="9" fill="#fbf3e6" stroke="#dfc190"/><text x="570" y="61" font-weight="700" fill="#b4772a">推演引擎</text>
+      <rect x="710" y="34" width="170" height="44" rx="9" fill="#eaf5ef" stroke="#a6cfb8"/><text x="795" y="61" font-weight="700" fill="#2f7358">outcome · digest C</text>
+    </g>
+    <g stroke="#718293" stroke-width="1.6" fill="none"><path d="M200 56 L248 56" marker-end="url(#c1)"/><path d="M430 56 L478 56" marker-end="url(#c1)"/><path d="M660 56 L708 56" marker-end="url(#c1)"/></g>
+    <text x="224" y="46" text-anchor="middle" font-size="10.5" fill="#718293">引用 A</text>
+    <text x="454" y="46" text-anchor="middle" font-size="10.5" fill="#718293">按 B 计算</text>
+    <text x="684" y="46" text-anchor="middle" font-size="10.5" fill="#718293">引用 A/B</text>
+    <rect x="20" y="100" width="860" height="70" rx="10" fill="#f4f7f9" stroke="#dde5ec"/>
+    <text x="40" y="124" font-size="12.5" font-weight="700" fill="#3b4d5e">五个前提（任一变化 → 结论标为过期）</text>
+    <text x="40" y="148" font-size="12" fill="#3b4d5e">① 信号摘要　② 情景摘要　③ 推演引擎源码摘要　④ 世界版本　⑤ 身份对照版本　＋　链见版本记录在 premises 里</text>
+    <defs><marker id="c1" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#718293"/></marker></defs>
+  </svg>
+  <figcaption>图 4　摘要链与五个前提：事件被复核、参数被改、引擎升级、世界重建、治理决定合入，结论都会过期</figcaption>
+  </figure>
+  <p>过期判定在 <code>Platform.staleness()</code>；<code>replay()</code> 用同一请求重推并与存档逐项对比。被标过期的结论仍可查看，只是明确标成「当时的判断」。</p>
+
+  <h3 id="s3-6">3.6 完整例子：一条停产资讯走完全程</h3>
+  <div class="card">
+    <p><b>输入</b>（演示事件簇，<b>事件虚构</b>、企业名来自真实挂接）：「杭州良质关节科技精密减速器工厂停产检修三个月」。</p>
+    <div class="grid2">
+      <div>
+        <h4>本体侧翻译</h4>
+        <ul>
+          <li>类型归一 → <code>产能变化</code>（conditional）</li>
+          <li>方向词「停产」→ <b>S1 供给中断</b>，极性 −1，引擎 <code>supply_cut</code></li>
+          <li>锚点：平台 <code>4.22.106.5</code> 机器人精密减速部件 → 概念 <code>D0605 精密减速器</code>（候选对照）</li>
+          <li>强度 <code>0.7</code>（大模型从原文抽，状态 I）／持续 <code>3 个月</code>（原文「三个月」，状态 I）</li>
+          <li>就绪 → 允许推演；结论知识状态 = H（含假设）</li>
+        </ul>
+      </div>
+      <div>
+        <h4>推演侧结果（一次实际运行）</h4>
+        <ul>
+          <li>视图：13 个产品、17 条依赖边、深度 3</li>
+          <li>传导：<b>9 个产品</b>受影响，峰值 <b>0.262</b></li>
+          <li>第 2 期到关节模组 / 通用工业机器人；第 4 期到人形、四足、协作臂、外骨骼整机</li>
+          <li>链位势：机器人一体化关节模组产业链 <b>领先 → 较强</b></li>
+          <li>韧性 B（63.5），恢复期约 13 期</li>
+          <li>建议：三类措施都赶不上 3 期冲击；省内同环节还有 10 家其他企业可作替代摸排</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <figure>
+  <svg viewBox="0 0 900 168" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, sans-serif">
+    <rect x="0" y="0" width="900" height="168" fill="#ffffff"/>
+    <g font-size="11.5" text-anchor="middle" fill="#16232f">
+      <rect x="16" y="40" width="128" height="46" rx="9" fill="#fbecea" stroke="#e4b6b0"/><text x="80" y="60" font-weight="700" fill="#b3453b">D0605 精密减速器</text><text x="80" y="78" font-size="10.5">T0 · 强度 0.7</text>
+      <rect x="190" y="40" width="128" height="46" rx="9" fill="#fbf3e6" stroke="#dfc190"/><text x="254" y="60" font-weight="700">关节模组</text><text x="254" y="78" font-size="10.5">T+2 · 0.262</text>
+      <rect x="364" y="12" width="132" height="40" rx="9" fill="#fbf3e6" stroke="#dfc190"/><text x="430" y="37" font-size="11">双足 / 轮式人形</text>
+      <rect x="364" y="62" width="132" height="40" rx="9" fill="#fbf3e6" stroke="#dfc190"/><text x="430" y="87" font-size="11">四足 · 协作臂 · 外骨骼</text>
+      <rect x="190" y="112" width="128" height="40" rx="9" fill="#fbf3e6" stroke="#dfc190"/><text x="254" y="137" font-size="11">通用工业机器人 T+2</text>
+      <rect x="540" y="40" width="150" height="46" rx="9" fill="#eaf5ef" stroke="#a6cfb8"/><text x="615" y="60" font-weight="700" fill="#2f7358">链位势降档</text><text x="615" y="78" font-size="10.5">领先 → 较强</text>
+      <rect x="730" y="40" width="154" height="46" rx="9" fill="#eaf4f4" stroke="#9fc7cc"/><text x="807" y="60" font-weight="700" fill="#2f7a86">项目策划</text><text x="807" y="78" font-size="10.5">带冲击测试方案</text>
+    </g>
+    <g stroke="#b4772a" stroke-width="1.8" fill="none"><path d="M144 63 L188 63" marker-end="url(#d1)"/><path d="M318 58 C340 58 340 32 362 32" marker-end="url(#d1)"/><path d="M318 68 C340 68 340 82 362 82" marker-end="url(#d1)"/><path d="M144 68 C160 68 160 132 188 132" marker-end="url(#d1)"/></g>
+    <g stroke="#2f7358" stroke-width="1.8" fill="none"><path d="M496 82 C516 82 520 63 538 63" marker-end="url(#d2)"/><path d="M690 63 L728 63" marker-end="url(#d2)"/></g>
+    <text x="450" y="160" text-anchor="middle" font-size="11" fill="#718293">图 5　一次冲击的传导路径，以及它如何接到「测试别的方案」那条主线</text>
+    <defs><marker id="d1" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#b4772a"/></marker><marker id="d2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#2f7358"/></marker></defs>
+  </svg>
+  </figure>
+</section>
+
+<section id="s4">
+  <h2><span class="no">04</span>两条使用主线</h2>
+  <p>用户给的角度是：<b>先在态势感知里浏览事件，对某个事件推演影响</b>；<b>看到项目开展，想测试别的方案会怎样</b>。这两条主线在界面上是连贯的，不是两个孤立模块。</p>
+  <table>
+    <thead><tr><th style="width:18%">主线</th><th>用户路径</th><th>跨越的层</th></tr></thead>
+    <tbody>
+      <tr><td><span class="tag t-sense">事件 → 影响</span></td><td>事件库按本体 / 原库、类型筛选或搜索 → 选事件 → 看五步处理流程 → 缺参数就补 → 推演影响 → 调强度 / 持续期做假设分析 → 看传导路径、波及链、建议 → 在某条链上点「测试方案」</td><td>感知 → 产业事件本体 → 推演（外围）→ 结论存情景空间</td></tr>
+      <tr><td><span class="tag t-plan">项目 → 方案</span></td><td>选链 → 看链图和原清单项目 → 关掉 / 替换 / 新增项目 → 与「不行动」「原清单」并排比每年的链评级与 2030 达标概率 → 可叠加某个事件的冲击 → 保存方案 → 情景空间重推对比</td><td>项目对象（内核）→ 策划计算（外围）→ 方案存情景空间</td></tr>
+    </tbody>
+  </table>
+  <p>两条线在<strong>「冲击叠加」</strong>处合流：推演结论的 <code>result.roadmap_nodes</code> 给出哪些链内节点、降几档；策划把它作为起点评级的下调，再让项目去抬升。于是「事件发生了，原定的项目组合还够不够」变成同一个计算问题。</p>
+  <div class="callout"><div class="ct">例子（关节模组链 C095，叠加减速器停产冲击）</div>起点由<b>领先</b>降为<b>较强</b>。原清单 8 个项目全做，2029 年恢复领先、2030 年达标概率 1.0；一个项目都不做，2030 年停在较强、达标概率 0；只在减速器环节招引 1 个项目，达标概率约 0.84。策划计算与原策划台 <code>plan_engine.js</code> 在 104 条链上逐项一致。</div>
+  <p class="small">侧栏按 1127 的导航分组：数字孪生（世界总览 / 对象浏览）· 态势感知（事件库 / 分析）· 推演（工作台 / 项目策划 / 情景空间）· 本体（产业事件本体 / 治理）。</p>
+</section>
+
+<section id="s5">
+  <h2><span class="no">05</span>计算与大模型边界</h2>
+  <h3>数字全部由引擎算</h3>
+  <table>
+    <thead><tr><th>计算</th><th>规则 / 参数</th><th>口径</th></tr></thead>
+    <tbody>
+      <tr><td>冲击传导</td><td>每跳衰减 <code>0.78</code>、影响阈值 <code>0.08</code>、最长 24 期（一期≈一月）；按情景方向选下游 / 上游 / 双向</td><td><span class="tag t-sim">我方设定 · 未校准</span></td></tr>
+      <tr><td>应对措施 IOPE</td><td>备份供应 / 补链招商 / 扶持政策，各自有前提与见效窗口；窗口长于冲击期就明确写「赶不上」</td><td><span class="tag t-sim">我方设定</span></td></tr>
+      <tr><td>韧性与谱半径</td><td>按卡点、峰值、恢复期加权扣分分级 A—D；幂迭代求依赖图谱半径</td><td><span class="tag t-sim">我方设定</span></td></tr>
+      <tr><td>链位势降档</td><td>产品影响强度 → 链内节点降档 κ↓（<code>0.6→2 档、0.3→1 档</code>），再按路线图阈值 <code>1.85 / 2.65 / 3.45</code> 重算链评级</td><td><span class="tag t-sim">κ↓ 我方设定</span></td></tr>
+      <tr><td>项目策划</td><td>项目按性质 / 类别 / 代际抬升所在节点，按里程碑排到各年；蒙特卡洛求达标概率、保守 / 基准 / 乐观三情景敏感性</td><td><span class="tag t-sim">参数沿用原策划台</span></td></tr>
+    </tbody>
+  </table>
+  <p>推演内核只有一份实现（<code>wlp/sim/</code> 的 Python 模块），服务与页面通过同一套 API 调用，不存在「页面上算一套、后台算另一套」。</p>
+
+  <h3>大模型负责读懂与判断</h3>
+  <p>用户指出感知和推演都有需要推理的环节。平台接入 OpenAI 兼容接口（当前用 DeepSeek 系列推理模型，配置在 <code>config/llm.yaml</code> + <code>config/llm.env</code>，未配置密钥时自动退回规则）。分工原则：</p>
+  <table>
+    <thead><tr><th>环节</th><th>模型做什么</th><th>约束</th></tr></thead>
+    <tbody>
+      <tr><td>感知 · 事件抽取</td><td>抽类型 / 主体 / 客体 / 方向 / 强度 / 持续期，从候选中选锚点</td><td>每项附原文引用，引用对不上就丢弃；锚点只能选候选；原文明确动作词优先于模型</td></tr>
+      <tr><td>分析 · 态势简报</td><td>归纳本体事件与推演结论</td><td>每条必须引用 <code>[E…]</code> / <code>[O…]</code>，可跳回原对象</td></tr>
+      <tr><td>推演 · 研判解读</td><td>解释传导路径与观察重点</td><td>每个要点必须引用推演事实编号 <code>[F…]</code>，无效引用丢弃</td></tr>
+      <tr><td>策划 · 智能体</td><td>工具调用读链图 / 靶点 / 冲击 / 项目，提 2—3 套方案</td><td>每套必须由策划引擎评估，数字以引擎为准；模型写错的概率被纠正，未评估方案被标出</td></tr>
+    </tbody>
+  </table>
+  <p>调用记录在 <code>llm_call</code> 表并按「提示词 + 模型 + 输入摘要」缓存，同样输入不重复计费、结果可复现。<b>模型输出一律标为 I（推断）</b>，不写成事实。按用户约定，目前不做人工复核环节。</p>
+  <div class="callout risk"><div class="ct">防编造的三道闸</div>① 抽取结果必须能在原文里找到引用；② 解读 / 简报必须引用已编号的结构化事实；③ 智能体的数字必须与引擎结果一致，不一致以引擎为准并记入 <code>checks</code>。这三道闸都在服务端，前端只展示。</div>
+</section>
+
+<section id="s6">
+  <h2><span class="no">06</span>口径边界与已知局限</h2>
+  <table>
+    <thead><tr><th>标记</th><th>含义</th><th>出现的地方</th></tr></thead>
+    <tbody>
+      <tr><td><span class="tag t-gray">F 事实</span></td><td>来自源数据的记录（评级、节点、项目、挂接）</td><td>世界对象、路线图</td></tr>
+      <tr><td><span class="tag t-sense">C 计算</span></td><td>由引擎按规则算出，可复现</td><td>传导峰值、达标概率</td></tr>
+      <tr><td><span class="tag t-onto">I 推断</span></td><td>模型抽取、候选对照、从原文抽的参数</td><td>情景参数、锚点对照</td></tr>
+      <tr><td><span class="tag t-sim">H 假设</span></td><td>人工补参数、本体默认值、依赖边与传导参数</td><td>假设分析、韧性系数</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><b>身份对照多为候选</b>：概念锚点 116 条候选、链内节点 406 + 304 条候选，都需要建模人员逐条确认。候选不当作事实使用。</li>
+    <li><b>参数未校准</b>：依赖边的依赖度 / 可替代度 / 提前期是链见按类型估计的候选值；衰减、阈值、κ↓ 是我方设定。没有用历史事件回测过。</li>
+    <li><b>企业挂接待复核</b>：61,305 条挂接里 99.9% 状态为待复核，本地暴露（「省内谁受影响」）只能当摸排线索。</li>
+    <li><b>冲击强度是相对量</b>：0—1 不换算产值、就业或金额。</li>
+    <li><b>依赖图覆盖有限</b>：224 个概念 / 370 条边，很多事件对上了平台节点却落不到依赖图；12 个小类里还有 4 类完全缺算子。</li>
+    <li><b>演示数据是虚构的</b>：主线案例「减速器厂停产」是按 EventCluster 格式编写的演示事件，企业名取自真实挂接，不是真实报道。真实语料是 100 条公开资讯。</li>
+    <li><b>第 4 层未闭环</b>：推演结论已能生成预警规则回送态势感知（默认停用、需人工启用），但「决策执行结果再被感知」还没实现。</li>
+  </ul>
+</section>
+
+<section id="s7">
+  <h2><span class="no">07</span>运行现状与落地清单</h2>
+  <h3>当前一次运行（<code>python -m wlp run</code>）</h3>
+  <div class="grid4">
+    <div class="kpi"><div class="k">进入本体</div><div class="v">34</div><div class="d">33 条新近资讯 + 1 个演示事件簇</div></div>
+    <div class="kpi"><div class="k">原库只读</div><div class="v">100</div><div class="d">资讯库 100 条始终保留，另有 1 个事件簇库；其中 33 条同时在本体有副本</div></div>
+    <div class="kpi"><div class="k">完成推演</div><div class="v">1</div><div class="d">演示事件；真实资讯大多缺参数或类型不可推演</div></div>
+    <div class="kpi"><div class="k">保存方案</div><div class="v">0</div><div class="d">项目策划方案由用户保存，reset 会清空</div></div>
+  </div>
+  <p>34 条本体事件的停止原因（一次实际运行，接大模型与治理后会变化）：</p>
+  <table>
+    <thead><tr><th>停在哪一步</th><th>条数</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>本体：类型不可推演</td><td class="num">16</td><td>融资、并购、上市、合作等不沿供应链传导</td></tr>
+      <tr><td>感知：对不上对象</td><td class="num">11</td><td>资讯里的产品 / 企业没落在世界对象上，留给人确认</td></tr>
+      <tr><td>情景：缺参数或方向</td><td class="num">4</td><td>原文没写冲击多大、多久，或没写是涨还是跌</td></tr>
+      <tr><td>对照：落不到依赖图</td><td class="num">2</td><td>对上了平台节点，但依赖图没有对应产品概念</td></tr>
+      <tr><td>已推演</td><td class="num">1</td><td>演示事件簇</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn"><div class="ct">瓶颈不在管线，在数据</div>接上大模型后，模型能把原文写了的信息抽出来，但没写的不会编。要让更多真实事件推演起来，需要：更多断供 / 停产 / 出口管制类资讯、从原文抽取参数的更完整规则、更大的依赖图覆盖、以及成本 / 结构类算子。页面已经支持「补参数后推演」。</div>
+
+  <h3>文件与命令</h3>
+  <table>
+    <thead><tr><th>位置</th><th>职责</th></tr></thead>
+    <tbody>
+      <tr><td><code>config/industry_event_ontology.yaml</code></td><td><b>产业事件本体</b>：24 类型、12 小类、方向词、参数、可计算性</td></tr>
+      <tr><td><code>config/event_store.yaml</code></td><td>事件库分层：时间窗、原库路径、进出条件</td></tr>
+      <tr><td><code>config/world_schema.yaml</code></td><td>世界 Schema：9 类对象、10 类关系、函数、行动、身份规则</td></tr>
+      <tr><td><code>wlp/events.py</code></td><td>原库只读连接、进入 / 退出本体、跨源查询、审计</td></tr>
+      <tr><td><code>wlp/sense/</code></td><td>订阅词、对象识别、信号生成</td></tr>
+      <tr><td><code>wlp/scenario.py</code></td><td>事件 → 情景（本体映射 + 参数 + 就绪判定）</td></tr>
+      <tr><td><code>wlp/sim/</code> · <code>wlp/plan.py</code></td><td>影响推演、项目策划（含事件冲击叠加）</td></tr>
+      <tr><td><code>wlp/platform.py</code> · <code>wlp/api.py</code></td><td>服务编排、结论与过期判定、HTTP API</td></tr>
+      <tr><td><code>wlp/llm.py</code> · <code>wlp/reason/</code></td><td>大模型接入、抽取 / 简报 / 解读 / 策划智能体</td></tr>
+      <tr><td><code>data/world_seed.db</code> · <code>data/sources/</code></td><td>随仓库提供的数据快照与重建源文件；运行时 <code>world.db</code> 不提交</td></tr>
+    </tbody>
+  </table>
+  <pre><span class="c"># 从零跑起来（仓库自带数据，不需要两个原项目）</span>
+python -m pip install -r requirements.txt
+python -m wlp run          <span class="c"># 从快照初始化世界库，纳入新近事件并推演</span>
+python -m wlp serve        <span class="c"># http://127.0.0.1:8780/</span>
+python -m wlp reset        <span class="c"># 恢复演示初始状态（只清运行时数据）</span>
+
+<span class="c"># 验证</span>
+python tests/test_platform.py                       <span class="c"># 21 项（含与参考实现的等价性）</span>
+node tests/e2e.cjs                                   <span class="c"># 26 项浏览器流程（需先 serve）</span></pre>
+  <p class="small">主要 API：<code>/api/events</code>（跨源事件库）、<code>/api/events/&lt;id&gt;</code>（五步详情）、<code>/api/scenarios/&lt;id&gt;/simulate</code>、<code>/api/outcomes/&lt;id&gt;/replay</code>、<code>/api/chains/&lt;no&gt;</code>、<code>/api/plan/evaluate</code>、<code>/api/identity</code>、<code>/api/brief</code>、<code>/api/plan/agent</code>。</p>
+</section>
+
+<section id="s8">
+  <h2><span class="no">08</span>对 1127 三个待定问题的回答</h2>
+  <table>
+    <thead><tr><th>1127 留下的问题</th><th>本平台的做法</th><th>理由</th></tr></thead>
+    <tbody>
+      <tr><td><b>推演靠规则还是智能体？</b></td><td><b>分工</b>：传导范围、强度、链位势、达标概率全部由规则引擎算；大模型负责读懂资讯、判断类型与方向、解释结果、提出候选方案。</td><td>数字必须可复现、可审计、可重推；模型输出标 I，且要过引用 / 事实编号 / 引擎核对三道闸。目前不做人工复核。</td></tr>
+      <tr><td><b>信号放在感知还是分析？</b></td><td><b>放在感知</b>：信号只记事实，并且必须先落到世界里的具体对象上；对不上对象的 <code>unbound</code> 保留但<b>不进推演</b>。分析产生的是判断与预警。</td><td>1127 要求「每条信号都落到具体对象上」；没有对象的信号进推演只会产生无法追溯的结论。</td></tr>
+      <tr><td><b>推演结果存哪？</b></td><td>存<b>情景空间</b>（<code>outcome</code> / <code>plan_record</code> 表），带摘要链与五个前提；不写回内核。过期可判定、可重推对比。</td><td>1127 明确「推演在外围运行，不修改世界」；把假设写成事实会污染内核。</td></tr>
+    </tbody>
+  </table>
+  <h3>下一步建议</h3>
+  <ol>
+    <li><b>让真实事件推演起来</b>：补参数抽取规则与依赖图覆盖，增加成本 / 结构类算子；接入更多断供、停产、出口管制类资讯。</li>
+    <li><b>校准参数</b>：用态势感知里有明确发生时间与后续报道的历史事件回测衰减系数、提前期、κ↓。</li>
+    <li><b>确认对照</b>：治理页逐条确认 116 + 406 + 304 条候选身份对照。</li>
+    <li><b>补上第 4 层</b>：把推演结论生成的预警规则真正启用，并让决策执行结果回流到感知。</li>
+  </ol>
+  <div class="footer">网链世界平台 · 态势感知 × 推演结合设计说明 · v1.0 · 2026-12-02<br>基准文档：《网链世界模型设计-1127.html》；参考实现：zhilian-news-graph（态势感知）、industrial_agentic_rag_web（推演）、world_bridge（打通原型，仅作参考）。</div>
+</section>
+
+</main>
+</div>
+</body>
+</html>
