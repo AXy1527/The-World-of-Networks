@@ -3,6 +3,7 @@
   python -m wlp run        跑演示事件簇 + 全部真实资讯：感知 → 情景 → 推演 → 分析
   python -m wlp serve [--port 8780]   启动平台（API + 前端）
   python -m wlp status     世界版本、计数、对照状态
+  python -m wlp reset      恢复演示初始状态（清运行时数据，重建本体事件）
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ def main():
     sv.add_argument('--port', type=int, default=8780)
     sv.add_argument('--db', default=None, help='世界库路径（默认 data/world.db）')
     sub.add_parser('status')
+    sub.add_parser('reset')
     a = ap.parse_args()
     if a.cmd == 'import':
         from . import importer, store
@@ -34,6 +36,9 @@ def main():
     elif a.cmd == 'run':
         from .platform import Platform
         print(json.dumps(Platform().run_corpus(), ensure_ascii=False, indent=1))
+    elif a.cmd == 'reset':
+        from .platform import Platform
+        print(json.dumps(Platform().reset(), ensure_ascii=False, indent=1))
     elif a.cmd == 'serve':
         from .api import serve
         from pathlib import Path

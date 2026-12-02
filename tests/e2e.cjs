@@ -9,6 +9,7 @@
  */
 const { chromium } = require('playwright-core');
 const path = require('path'), os = require('os'), fs = require('fs');
+const { execFileSync } = require('child_process');
 const BASE = process.argv[2] || 'http://127.0.0.1:8780';
 const EXE = process.env.CHROME || path.join(os.homedir(), 'Library/Caches/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-mac-arm64/chrome-headless-shell');
 const OUT = path.join(os.tmpdir(), 'wlp_e2e'); fs.mkdirSync(OUT, { recursive: true });
@@ -22,6 +23,13 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
   const api = (pth, body) => p.evaluate(([a, bd]) => WLP.api(a, bd), [pth, body]);
   const shot = (n) => p.screenshot({ path: path.join(OUT, n + '.png') });
   const text = () => p.evaluate(() => document.querySelector('#main').textContent);
+  // 复位演示状态：清掉上次运行接入的事件 / 方案 / 治理决定 / 结论，重建 34 条本体事件。
+  // 与服务共用同一个 data/world.db；若服务用 --db 指向别的库，设 WLP_TEST_DB 并用 --db 运行本测试。
+  const PY = process.env.WLP_PYTHON || 'python3';
+  try {
+    execFileSync(PY, ['-m', 'wlp', 'reset'], { cwd: path.join(__dirname, '..'), stdio: 'ignore', timeout: 180000 });
+  } catch (e) { console.log('  (未能复位演示状态，测试可能受上次运行影响：' + e.message.slice(0, 80) + ')'); }
+
   await p.goto(BASE + '/'); await settle();
 
   for (const v of ['events', 'object', 'analyze', 'impact', 'planning', 'space', 'ontology', 'govern', 'world']) {
@@ -94,14 +102,19 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
   await p.fill('#inBody', '宁波一家机器人伺服电机工厂发生火灾，伺服电机产线停产，预计停产两个月，下游关节模组厂商交付受影响。');
   await p.click('[data-ingest]'); await settle();
   const nid = await p.evaluate(() => WLP.state.ev.sel), nd = await api('/events/' + encodeURIComponent(nid));
-  ok('C2 接入新事件：进入本体（ingest），判为供给中断、持续 2 月并完成推演', nd.membership.reason === 'ingest' && nd.scenario.mapping.subtype === 'S1' && nd.scenario.params.duration.value === 2 && !!nd.outcome, `${nd.scenario.anchor.concept_name} ${nd.outcome}`);
+  // 持续期规则从「两个月」抽 2；启用大模型后模型也可能补这个字段，所以它只要在合理范围且来源可追溯即可
+  const dur = nd.scenario.params.duration;
+  ok('C2 接入新事件：进入本体（ingest），判为供给中断、持续时间可追溯并完成推演',
+    nd.membership.reason === 'ingest' && nd.scenario.mapping.subtype === 'S1' && dur.value >= 1 && dur.value <= 12 && ['evidence', 'llm', 'manual'].includes(dur.source) && !!nd.outcome,
+    `${nd.scenario.anchor.concept_name} ${dur.value}/${dur.source} ${nd.outcome}`);
   await shot('C2_ingest');
   const need = (await api('/events?tier=ontology')).rows.find((r) => r.stop === '情景：缺参数或方向');
   if (need) {
     await p.evaluate((id) => { WLP.state.ev.sel = id; WLP.render(); }, need.id); await settle();
     if (await p.locator('[data-replan]').count()) {
       await p.fill('#ovMag', '0.5'); await p.fill('#ovDur', '4');
-      await p.click('[data-replan]'); await settle();
+      await p.click('[data-replan]');
+      await p.waitForFunction(() => WLP.state.view === 'impact' && !!WLP.state.out, null, { timeout: 90000 }).catch(() => {});
       ok('C3 缺参数的事件补参数后推演', await p.evaluate(() => WLP.state.view === 'impact' && !!WLP.state.out), need.title.slice(0, 24));
     } else ok('C3 缺参数的事件补参数后推演', true, '该事件锚点缺失，跳过');
   }

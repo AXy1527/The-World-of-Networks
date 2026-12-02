@@ -193,6 +193,18 @@ class Platform:
         return dict(id=oid, same=not diff, diff=diff, staleness=self.staleness(o))
 
     # ---------------------------------------------------------- 批处理与分析
+    # 运行时状态（与静态世界数据分开）：reset 只清这些表，世界数据、对照与治理基线保持
+    RUNTIME_TABLES = ('signal', 'scenario', 'finding', 'onto_event', 'inbox', 'decision', 'plan_record', 'source_access', 'outcome')
+
+    def reset(self, at: str = AT) -> dict:
+        """恢复演示初始状态：清掉接入的事件、方案、治理决定与结论，再从原库按时间窗重建本体事件。
+        供演示前复位和端到端测试使用；服务运行中调用也安全（只动运行时表）。"""
+        with self.lock:
+            for t in self.RUNTIME_TABLES:
+                self.con.execute(f'DELETE FROM {t}')
+            self.con.commit()
+        return self.run_corpus(at)
+
     def run_corpus(self, at: str = AT) -> dict:
         """重建本体事件：清空信号 / 情景 / 事件推演结论，按时间窗从原库纳入新近事件并处理（平台接入的事件保留并重处理）"""
         with self.lock:

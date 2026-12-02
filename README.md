@@ -61,6 +61,8 @@ python -m wlp serve      # http://127.0.0.1:8780/
 
 停止：`lsof -ti :8780 | xargs kill`；装过 LaunchAgent 的还要 `launchctl bootout gui/$(id -u)/com.wanglian.platform`。
 
+`python -m wlp reset` 可随时恢复演示初始状态（清掉接入的事件、保存的方案、治理决定与结论，重新按时间窗纳入 34 条本体事件）；世界数据与对照不变。端到端测试每次运行前会自动调用它。
+
 改了算法以后，跑这两项测试：
 - `tests/test_platform.py`：单元测试和等价性测试，共 21 项（大模型部分用假模型测试，不发网络请求）。
 - `tests/e2e.cjs`：浏览器端到端测试，共 26 项，需要先启动服务。
