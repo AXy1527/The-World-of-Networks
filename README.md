@@ -4,7 +4,8 @@
 
 平台**不重建完整本体**。大本体世界（产业节点、企业、产品概念、路线图链与项目）只导入推演要用的部分；在它上面建一个**产业事件本体**，作为感知和推演的打通点。
 
-> **关于数据**：仓库只含代码、配置和 Schema。世界库（`data/world.db`，约 13 MB，由产业本体表、企业挂接表与路线图整理而成）和事件语料不在仓库里，需要按 `wlp/importer.py` 开头的来源说明，把源数据放在本目录同级（或用 `WLP_SOURCES_ROOT` 指定），再执行 `python -m wlp import` 生成。
+> **数据已随仓库提供**：`data/world_seed.db` 是静态世界快照（9.5 MB，产业节点 5190、企业 6831、产品概念 224、路线图链 104、项目 1006 与身份对照）；`data/sources/` 是重建世界与事件库所需的源文件（两张 xlsx、链见 / 路线图 / 桥接的纯 JSON、100 条资讯语料）。没有密钥、模型调用缓存和运行时状态。
+> 运行时库 `data/world.db` 不提交（`.gitignore`）：服务第一次连接时自动从快照复制生成。
 
 ## 两条主线
 
@@ -43,10 +44,22 @@
 
 ```bash
 python -m pip install -r requirements.txt
-python -m wlp import     # 导入世界数据，约 50 秒（不导入事件）
-python -m wlp run        # 按时间窗把原库新近事件纳入本体，并完成识别、情景和推演
+python -m wlp run        # 从快照初始化 world.db，并按时间窗把原库新近事件纳入本体、完成推演
 python -m wlp serve      # http://127.0.0.1:8780/
 ```
+
+`python -m wlp import` 是可选的：需要**从源文件重建世界**时才跑（约 35 秒），数据源已随仓库放在 `data/sources/`。也可用 `WLP_SOURCES_ROOT` 指向另一套源文件。
+
+### 服务常驻
+
+在 AI 工具的后台任务里启动的服务会随会话 / 工具调用结束被回收，这就是服务反复断的原因；工具沙箱内 `launchctl bootstrap` 也会报 I/O error。要让服务长期可用，请在**自己的终端**里执行：
+
+```bash
+./scripts/start.sh --daemon                 # 后台常驻，进程退出自动拉起
+./scripts/install_launchagent.sh           # macOS 开机 / 登录自启（推荐）
+```
+
+停止：`lsof -ti :8780 | xargs kill`；装过 LaunchAgent 的还要 `launchctl bootout gui/$(id -u)/com.wanglian.platform`。
 
 改了算法以后，跑这两项测试：
 - `tests/test_platform.py`：单元测试和等价性测试，共 21 项（大模型部分用假模型测试，不发网络请求）。
@@ -55,6 +68,8 @@ python -m wlp serve      # http://127.0.0.1:8780/
 ## 结构
 
 ```
+data/     world_seed.db（静态世界快照）· sources/（重建世界与事件库的源文件）· samples/
+scripts/  start.sh（常驻启动）· install_launchagent.sh（开机自启）
 config/   event_store.yaml（事件库分层）· industry_event_ontology.yaml（事件 → 情景）· event_types.yaml · world_schema.yaml …
 wlp/
   importer.py      世界数据导入（只读数据文件，不执行外部代码；事件不导入）

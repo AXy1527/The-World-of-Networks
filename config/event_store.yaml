@@ -20,13 +20,13 @@ sources:
   - key: awareness.corpus
     label: 态势感知 · 资讯库
     kind: jsonl
-    path: zhilian-news-graph/tmp/quality_datasets/aligned-v2-20260906-gold-aligned/extraction.jsonl
+    path: data/sources/awareness_corpus.jsonl
     record: article
     fields: {id: evidence.episode_id, title: evidence.title, content: evidence.content, publish_time: evidence.publish_time, url: evidence.source_url, source: evidence.source_name}
     note: 真实资讯（gold 对齐语料）；只读，不复制进平台库
   - key: awareness.clusters
     label: 态势感知 · 事件簇库
     kind: cluster_json
-    path: wanglian_platform/data/samples/demo_event_clusters.json
+    path: data/samples/demo_event_clusters.json
     record: EventCluster
     note: 按 EventCluster 结构编写的演示事件（事件虚构，企业来自真实挂接）

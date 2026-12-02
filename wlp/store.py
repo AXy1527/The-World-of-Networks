@@ -10,7 +10,7 @@ import sqlite3
 from collections import defaultdict
 from functools import cached_property
 
-from .util import DB_PATH, canon, sha16_bytes
+from .util import DB_PATH, SEED_PATH, canon, sha16_bytes
 
 DDL = """
 -- ---------------- 内核：对象
@@ -50,6 +50,10 @@ CREATE INDEX IF NOT EXISTS ix_identity_from ON identity(relation, from_id);
 def connect(path=None) -> sqlite3.Connection:
     p = path or DB_PATH
     p.parent.mkdir(parents=True, exist_ok=True)
+    if not p.exists() and SEED_PATH.exists():
+        # clone 下来直接可用：以仓库自带的静态世界快照初始化运行时库
+        import shutil
+        shutil.copy(SEED_PATH, p)
     con = sqlite3.connect(p, check_same_thread=False)
     con.row_factory = sqlite3.Row
     cols = [r[1] for r in con.execute("PRAGMA table_info(identity)")]

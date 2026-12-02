@@ -1,10 +1,10 @@
 """importer.py —— 连接层：把外部数据一次性导入世界库（只读外部文件，不执行外部代码）
 
-来源（路径可用环境变量 WLP_SOURCES_ROOT 改，默认是本目录的上一级）：
-  平台本体   zhilian-news-graph/data/ontology_export/产业链表、企业产品表（xlsx）
-  链见本体   industrial_agentic_rag_web/js/data_lianjian.js     —— 只解析其中的 JSON 数据
-  路线图     industrial_agentic_rag_web/js/data_plan.js
-  行动与桥接 industrial_agentic_rag_web/js/data_wse.js          —— 链见 12 类行动；推演侧桥接表（作为对照的一路证据）
+来源（路径可用环境变量 WLP_SOURCES_ROOT 改，默认项目根，即仓库自带的 data/sources/）：
+  平台本体   data/sources/chain_table-official-v1-r1.xlsx · enterprise_products-official-v1-r1.xlsx
+  链见本体   data/sources/lianjian.json       —— 从 data_lianjian.js 提取的纯 JSON（不执行脚本）
+  路线图     data/sources/data_plan.json      —— 从 data_plan.js 提取的纯 JSON
+  行动与桥接 data/sources/wse.json           —— 链见 12 类行动；推演侧桥接表
 每个来源记录路径、摘要与行数；导入后平台运行不再依赖这些文件。
 事件（资讯语料、事件簇）不在这里导入：历史事件留在原库，由 wlp/events.py 只读连接，新近事件进入本体（config/event_store.yaml）。
 """
@@ -16,22 +16,23 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .store import connect, meta_set
-from .util import ROOT, sha16_bytes
+from .util import SOURCES_ROOT, sha16_bytes
 
-SRC_ROOT = Path(os.environ.get('WLP_SOURCES_ROOT') or ROOT.parent)
+SRC_ROOT = SOURCES_ROOT
 SOURCES = dict(
-    chain_table='zhilian-news-graph/data/ontology_export/产业链表-official-v1-r1.xlsx',
-    enterprise_products='zhilian-news-graph/data/ontology_export/企业产品表-official-v1-r1.xlsx',
-    lianjian='industrial_agentic_rag_web/js/data_lianjian.js',
-    roadmap='industrial_agentic_rag_web/js/data_plan.js',
-    wse='industrial_agentic_rag_web/js/data_wse.js',
+    chain_table='data/sources/chain_table-official-v1-r1.xlsx',
+    enterprise_products='data/sources/enterprise_products-official-v1-r1.xlsx',
+    lianjian='data/sources/lianjian.json',
+    roadmap='data/sources/data_plan.json',
+    wse='data/sources/wse.json',
 )
 
 
 def js_json(p: Path) -> dict:
-    """data_*.js 形如 `const X = {...};`：只取第一个 { 到最后一个 ; 之间的 JSON，不执行脚本"""
-    t = p.read_text(encoding='utf-8')
-    return json.loads(t[t.index('{'):t.rindex(';')])
+    """数据源是纯 JSON；也兼容 `const X = {...};` 形式的 data_*.js（只取其中的 JSON，不执行脚本）"""
+    t = p.read_text(encoding='utf-8').rstrip()
+    end = t.rindex(';') if t.endswith(';') else len(t)
+    return json.loads(t[t.index('{'):end])
 
 
 def xlsx_rows(p: Path):

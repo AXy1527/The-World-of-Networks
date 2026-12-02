@@ -19,9 +19,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .sense import signal as SG
-from .util import ROOT, digest, load_yaml, sha16_bytes
+from .util import SOURCES_ROOT, digest, load_yaml, sha16_bytes
 
-SRC_ROOT = Path(os.environ.get('WLP_SOURCES_ROOT') or ROOT.parent)
+SRC_ROOT = SOURCES_ROOT
 INBOX = 'platform.inbox'
 
 

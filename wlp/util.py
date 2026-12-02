@@ -7,10 +7,14 @@ import math
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
+import os
+
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / 'config'
 DATA = ROOT / 'data'
-DB_PATH = DATA / 'world.db'
+DB_PATH = DATA / 'world.db'          # 运行时库（含信号、情景、结论，gitignore）
+SEED_PATH = DATA / 'world_seed.db'   # 仓库自带的静态世界快照：platform 首次连接时自动复制成 DB_PATH
+SOURCES_ROOT = Path(os.environ.get('WLP_SOURCES_ROOT') or ROOT)   # 数据源根目录，默认项目根（仓库自带 data/sources/）
 
 
 def canon(x) -> str:
