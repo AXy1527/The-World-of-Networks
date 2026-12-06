@@ -47,7 +47,9 @@ def case(name):
 P = Platform()
 W = P.W
 # 测试从干净的事件库开始：清掉此前手工 / 测试接入的事件（平台接入的原文存 inbox）与保存的方案
-P.con.execute('DELETE FROM inbox'); P.con.execute("DELETE FROM onto_event WHERE source_key='platform.inbox'"); P.con.execute('DELETE FROM plan_record'); P.con.commit()
+if store.meta_get(P.con, 'needs_reset'):        # 三层架构前的旧库：运行时表已迁移，先复位
+    P.reset()
+P.con.execute('DELETE FROM inbox'); P.con.execute("DELETE FROM event WHERE source_key='platform.inbox'"); P.con.execute('DELETE FROM plan_record'); P.con.commit()
 J = lambda x: json.dumps(x, ensure_ascii=False, sort_keys=True)
 REF_SIM = CLAW / 'world_bridge/bridge/simulate.cjs'
 CASES = [('D0605', 'supply_cut', 0.75, 3, -1), ('D0604', 'supply_cut', 0.5, 6, -1), ('X0103', 'supply_cut', 0.9, 12, -1), ('D0603', 'capacity_expand', 0.6, 6, 1),
@@ -168,9 +170,9 @@ def _():
     d0 = src.digest()
     old = next(x for x in P.events.query('source'))
     P.events.promote(old['store'], old['record_id'], AT)
-    assert 'SIG-' + old['record_id'] in P.events.members()
-    P.events.demote('SIG-' + old['record_id'])
-    assert 'SIG-' + old['record_id'] not in P.events.members() and src.digest() == d0
+    assert 'EV-' + old['record_id'] in P.events.members()
+    P.events.demote('EV-' + old['record_id'])
+    assert 'EV-' + old['record_id'] not in P.events.members() and src.digest() == d0
     assert P.con.execute('SELECT COUNT(*) c FROM source_access').fetchone()['c'] > 0
 
 
@@ -178,10 +180,10 @@ def _():
 def _():
     r = P.events.sweep('2027-06-01T10:00:00+08:00', AT)
     mem = P.events.members()
-    assert 'SIG-evc-demo-reducer-halt-001' in mem, '被结论引用的事件不应退出'
+    assert 'EV-evc-demo-reducer-halt-001' in mem, '被结论引用的事件不应退出'
     assert r['left'] >= 33 and r['members'] == 1, r
     try:
-        P.events.demote('SIG-evc-demo-reducer-halt-001')
+        P.events.demote('EV-evc-demo-reducer-halt-001')
         raise AssertionError('被引用的事件不应能退出')
     except ValueError:
         pass
@@ -329,6 +331,31 @@ def _():
     return f"{len(zones)} 类对象 · {len(HM.functions())} 个函数 · {len(keys)} 类行动 · {len(ps)} 个参数（已校准 {sum(v['calibrated'] for v in ps.values())}）"
 
 
+@case('中枢分区：库里每张表都登记了所属层；假设区写入事实区被拒绝；事件属性与 concerns 在事实区，识别过程在事件智能体记忆；信号可由两者逐字重组')
+def _():
+    tabs = {r['name'] for r in P.con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert tabs <= set(store.TABLE_ZONE), f'未登记分区的表：{tabs - set(store.TABLE_ZONE)}'
+    assert not {'signal', 'outcome', 'finding', 'onto_event', 'swarm_sim'} & tabs, '旧运行时表应已迁移'
+    for sql in ("UPDATE identity SET status='x' WHERE 0", 'DELETE FROM event WHERE 0', "INSERT INTO concept(id) VALUES('x')"):
+        try:
+            P.hyp(sql)
+            raise AssertionError('假设区写事实区应被拒绝：' + sql)
+        except store.ZoneViolation:
+            pass
+    P.hyp('DELETE FROM plan_record WHERE 0')          # 假设区自己的表可以写
+    from wlp.agents.event_agent import perceive as PC
+    e = P.events.get('EV-evc-demo-reducer-halt-001')
+    assert e['type'] and e['evidence'] and e['admission'] == 'recent'
+    cs = P.events.concerns(e['id'])
+    assert any(c['target_type'] == 'IndustryNode' for c in cs) and any(c['target_type'] == 'Enterprise' for c in cs)
+    cols = {r[1] for r in P.con.execute('PRAGMA table_info(event)')} | {r[1] for r in P.con.execute('PRAGMA table_info(event_concern)')}
+    assert not {'score', 'terms', 'node_codes'} & cols, '识别过程不应进中枢'
+    rec = P.base.get('awareness.clusters', 'evc-demo-reducer-halt-001')
+    direct = P.event_agent.perceive('awareness.clusters', rec, e['admitted_at'])
+    assert direct == P.signal(e['id']), '中枢事件 + 智能体记忆重组的信号应与感知直接产出逐字一致'
+    return f"{len(tabs)} 张表：" + ' · '.join(f"{z} {sum(1 for t in tabs if store.TABLE_ZONE[t] == z)}" for z in store.ZONES)
+
+
 @case('本体：事件词表 24 类在产业事件本体中全部有定义；simulable 取值是字符串')
 def _():
     from wlp.util import load_yaml
@@ -381,7 +408,7 @@ def _():
     c = Client(None)
     c.cfg['api_key'] = ''
     assert not c.available and not c.enabled('extract')
-    sc = P.scenario_of('SIG-evc-demo-reducer-halt-001')
+    sc = P.scenario_of('EV-evc-demo-reducer-halt-001')
     if not P.llm.available:
         assert sc['llm'] is None
     from wlp.api import App, LLMUnavailable
@@ -588,6 +615,21 @@ def _():
     return f"{len(rep['sections'])} 章，每章工具 {[x['tool_calls'] for x in rep['sections']]}"
 
 
+@case('中枢假设区：多主体推演完成后结果摘要写入 sim_run（kind=swarm），评估的影响推演、采取的行动（映射到中枢行动类型）可追溯；逐期日志留在编排层')
+def _():
+    Q, M = _swarm_tmp()
+    s = M.run_sync(M.create('OUT-evc-demo-reducer-halt-001', 'rule')['id'])
+    r = Q.con.execute("SELECT * FROM sim_run WHERE id=?", (s['id'],)).fetchone()
+    assert r and r['kind'] == 'swarm' and r['parent_id'] == 'OUT-evc-demo-reducer-halt-001'
+    d = json.loads(r['doc'])
+    from wlp.hub import model as HM
+    keys = {a['key'] for a in HM.actions(Q.W)}
+    assert d['took_action'] and all(t['action'] in keys for t in d['took_action'])
+    assert d['summary']['exposure_cut'] == s['summary']['exposure_cut'] and 'run' not in d and 'env' not in d
+    assert Q.con.execute('SELECT COUNT(*) c FROM ag_log WHERE ref=?', (s['id'],)).fetchone()['c'] > 0
+    return f"{len(d['took_action'])} 个行动 → " + '、'.join(sorted({t['action'] for t in d['took_action']}))
+
+
 @case('多主体 · 生命周期：状态机 created→ready→completed；任务进度可轮询；日志增量；结论变化后推演标为过期；reset 清掉推演')
 def _():
     Q, M = _swarm_tmp()
@@ -600,14 +642,14 @@ def _():
     assert M.staleness(s)['fresh']
     o = Q.outcome('OUT-evc-demo-reducer-halt-001')
     o['digest'] = 'changed'
-    Q.con.execute('UPDATE outcome SET doc=? WHERE id=?', (json.dumps(o, ensure_ascii=False), o['id'])); Q.con.commit()
+    Q.con.execute('UPDATE sim_run SET doc=? WHERE id=?', (json.dumps(o, ensure_ascii=False), o['id'])); Q.con.commit()
     assert '影响推演结论已变化' in M.staleness(M.get(s['id']))['reasons']
     try:
         M.create('OUT-evc-demo-reducer-halt-001', 'llm') if not Q.llm.enabled('swarm') else None
     except ValueError:
         pass
     Q.reset()
-    assert Q.con.execute('SELECT COUNT(*) c FROM swarm_sim').fetchone()['c'] == 0
+    assert Q.con.execute('SELECT COUNT(*) c FROM ag_swarm').fetchone()['c'] == 0 and Q.con.execute("SELECT COUNT(*) c FROM sim_run WHERE kind='swarm'").fetchone()['c'] == 0
 
 
 @case('多主体 · 访谈防编造：记录写明「没有采取任何动作」；回答声称做过未做的动作会被指出并重答，否定说法不误判')

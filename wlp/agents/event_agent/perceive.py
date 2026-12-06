@@ -1,6 +1,10 @@
-"""signal.py —— 感知：资讯 / 事件簇 → 信号（只记事实，并落到世界里的对象上）
+"""perceive.py —— 产业事件智能体 · 感知：原库记录 → 事件提案（交中枢准入）
 
 1127：感知「持续观察真实世界，记录发生的事情。只记录，不评判。产出信号，每条都落到世界里具体的对象上」。
+三层架构下，感知的产出拆成两部分（split_proposal）：
+  进中枢   事件属性（类型、主体、客体、时间、证据引用、复核状态）+ 涉及的对象（concerns：节点 / 企业，带识别方式）
+  留智能体 识别过程（候选得分、命中词、企业角色判定、识别器版本）→ ag_perception
+信号文档（signal）是两者合在一起的视图，供情景构建和前端使用；它可以随时由中枢事件 + 智能体记录重新拼出来。
 对象识别三路来源，各自留痕：
   linker              文本 → 平台节点 / 企业（本平台 linker.py）
   enterprise_product  主体企业 → 其挂接节点中、产品词在原文出现的 L4
@@ -16,6 +20,7 @@ from datetime import datetime, timezone
 from wlp.util import digest, load_yaml
 
 VERSION = 'wlp.sense/0.1(linker+enterprise_product+concept_vocab)'
+EV = 'EV-'          # 中枢事件 ID 前缀
 
 
 def normalize_type(raw: str | None, text: str = '', title: str = '') -> str:
@@ -82,7 +87,7 @@ def from_article(W, L, a: dict, observed_at: str | None = None) -> dict:
         subj = next((e['name'] for e in b['enterprises'] if e['name'] in title), None)
     cues = [n['terms'][0] for n in b['platform_nodes'] if n['terms']] + ['停产', '断供', '暂停', '扩产', '减产']
     at = observed_at or datetime.now(timezone.utc).isoformat(timespec='seconds')
-    sig = dict(kind='wlp.signal', id=f"SIG-{a['id']}", created_at=at,
+    sig = dict(kind='wlp.signal', id=f"{EV}{a['id']}", created_at=at,
                source=dict(record=a.get('record') or 'article', record_id=a['id'], corpus=a.get('corpus'), review_status=a.get('review_status') or 'unreviewed'),
                event=dict(type=et, title=title, subject=subj, object=obj, participants=[e['name'] for e in b['enterprises']], event_status=a.get('event_status') or 'unknown',
                           occurred_at=a.get('occurred_at'), reported_at=a.get('publish_time'), observed_at=at),
@@ -106,3 +111,38 @@ def from_cluster(W, L, c: dict, observed_at: str | None = None) -> dict:
                           quote=(m.get('content_excerpt') or m.get('title') or '')[:240]) for m in ms[:5]] or s['evidence']
     s['digest'] = digest(s)
     return s
+
+
+# ---------------------------------------------------------------- 事件提案：拆成「进中枢」与「留智能体」两部分
+def split_proposal(sig: dict, store_key: str) -> tuple[dict, list, dict]:
+    """信号 → (中枢事件行, 中枢 concerns 关系, 智能体识别记录)"""
+    ev, src, b = sig['event'], sig['source'], sig['object_binding']
+    event = dict(id=sig['id'], type=ev['type'], title=ev['title'], subject=ev['subject'], object=ev['object'], participants=ev['participants'],
+                 event_status=ev['event_status'], occurred_at=ev['occurred_at'], reported_at=ev['reported_at'], admitted_at=sig['created_at'],
+                 source_key=store_key, record_id=src['record_id'], record_kind=src['record'], corpus=src.get('corpus'), review_status=src['review_status'],
+                 evidence=sig['evidence'], context=sig.get('context') or '', binding_status=b['status'], is_digest=bool(b.get('is_digest')),
+                 knowledge_status=sig['knowledge_status'])
+    concerns = [dict(target='P:' + n['code'], target_type='IndustryNode', name=n['name'], level=n['level'], role='mentioned', via=n['via'], ord=i)
+                for i, n in enumerate(b['platform_nodes'])]
+    concerns += [dict(target='E:' + e['code'], target_type='Enterprise', name=e['name'], level=None, role=e['role'], via='linker', ord=100 + i)
+                 for i, e in enumerate(b['enterprises'])]
+    perception = dict(linker_version=b.get('linker_version'), nodes={n['code']: dict(score=n['score'], terms=n['terms']) for n in b['platform_nodes']},
+                      enterprises={e['code']: dict(province=e['province'], node_codes=e['node_codes']) for e in b['enterprises']})
+    return event, concerns, perception
+
+
+def assemble(event: dict, concerns: list, perception: dict | None) -> dict:
+    """中枢事件 + concerns + 智能体识别记录 → 信号文档（与感知直接产出的逐字一致，摘要因此也一致）"""
+    pc = perception or {}
+    nodes = [dict(code=c['target'][2:], name=c['name'], level=c['level'], via=c['via'], score=(pc.get('nodes', {}).get(c['target'][2:]) or {}).get('score'),
+                  terms=(pc.get('nodes', {}).get(c['target'][2:]) or {}).get('terms') or []) for c in concerns if c['target_type'] == 'IndustryNode']
+    ents = [dict(code=c['target'][2:], name=c['name'], role=c['role'], province=(pc.get('enterprises', {}).get(c['target'][2:]) or {}).get('province'),
+                 node_codes=(pc.get('enterprises', {}).get(c['target'][2:]) or {}).get('node_codes') or []) for c in concerns if c['target_type'] == 'Enterprise']
+    sig = dict(kind='wlp.signal', id=event['id'], created_at=event['admitted_at'],
+               source=dict(record=event['record_kind'], record_id=event['record_id'], corpus=event['corpus'], review_status=event['review_status'], store=event['source_key']),
+               event=dict(type=event['type'], title=event['title'], subject=event['subject'], object=event['object'], participants=event['participants'],
+                          event_status=event['event_status'], occurred_at=event['occurred_at'], reported_at=event['reported_at'], observed_at=event['admitted_at']),
+               object_binding=dict(status=event['binding_status'], is_digest=bool(event['is_digest']), platform_nodes=nodes, enterprises=ents, linker_version=pc.get('linker_version')),
+               evidence=event['evidence'], context=event['context'], knowledge_status=event['knowledge_status'])
+    sig['digest'] = digest(sig)
+    return sig

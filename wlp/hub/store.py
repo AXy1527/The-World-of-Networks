@@ -1,6 +1,10 @@
-"""store.py —— 世界库（SQLite）：内核对象与关系、身份对照与治理、外围记录（信号 · 情景 · 结论 · 情景空间）
+"""store.py —— 世界库（SQLite）：按三层分区存储（逻辑分层，同一个库文件）
 
-内核表按 config/world_schema.yaml 的对象类型建；外围表单独放，推演结果不写回内核表（1127：推演在外围，结果存情景空间）。
+  本体中枢 · 事实区   世界对象、关系、身份对照与治理决定、已准入的产业事件与其涉及的对象
+  本体中枢 · 假设区   情景、推演结果（影响 / 多主体）、方案 —— 只引用事实区，写入经 guard_hypothesis 校验
+  数据底座           来源登记、收件箱、原库访问审计
+  编排层             智能体工作记忆（识别过程、发现预警、多主体环境与日志）、任务、日志、模型调用缓存
+表的归属见 ZONES。
 所有 JSON 字段以文本存，读出时解析。World 是只读内存视图，按世界版本缓存。
 """
 from __future__ import annotations
@@ -13,7 +17,7 @@ from functools import cached_property
 from wlp.util import DB_PATH, SEED_PATH, canon, sha16_bytes
 
 DDL = """
--- ---------------- 内核：对象
+-- ======================== 本体中枢 · 事实区（fact）：世界对象与关系。只有「本体构建（import）」「事件准入」「治理确认」能写
 CREATE TABLE IF NOT EXISTS industry_node (code TEXT PRIMARY KEY, level INTEGER, name TEXT, parent TEXT, node_type TEXT, definition TEXT, seq INTEGER);
 CREATE TABLE IF NOT EXISTS enterprise (code TEXT PRIMARY KEY, name TEXT, province TEXT, city TEXT, features TEXT, uscc TEXT, seq INTEGER);
 CREATE TABLE IF NOT EXISTS product (product_code TEXT, enterprise_code TEXT, node_code TEXT, product_name TEXT, category TEXT, attach_status TEXT, seq INTEGER);
@@ -24,28 +28,33 @@ CREATE TABLE IF NOT EXISTS roadmap_chain (no INTEGER PRIMARY KEY, name TEXT, boa
 CREATE TABLE IF NOT EXISTS chain_node (key TEXT PRIMARY KEY, chain_no INTEGER, idx INTEGER, name TEXT, short TEXT, category TEXT, share REAL, rating TEXT, firms TEXT, firm_list TEXT);
 CREATE TABLE IF NOT EXISTS project (id TEXT PRIMARY KEY, name TEXT, chain TEXT, city TEXT, nature TEXT, cat TEXT, gen TEXT, flagship INTEGER, node INTEGER, node_conf TEXT, milestones TEXT);
 CREATE TABLE IF NOT EXISTS action_type (key TEXT PRIMARY KEY, label TEXT, command TEXT, scope TEXT, deliverable TEXT, seq INTEGER);
--- ---------------- 产业事件本体（事件库分层：原库只读连接，新近事件进入本体；见 config/event_store.yaml 与 wlp/hub/events.py）
-CREATE TABLE IF NOT EXISTS onto_event (id TEXT PRIMARY KEY, source_key TEXT, record_id TEXT, reason TEXT, entered_at TEXT, reported_at TEXT);
-CREATE TABLE IF NOT EXISTS inbox (id TEXT PRIMARY KEY, doc TEXT, at TEXT);           -- 平台新接入事件的原文（平台即其生产侧）
-CREATE TABLE IF NOT EXISTS source_access (at TEXT, source TEXT, op TEXT, records INTEGER);   -- 原库只读访问审计
--- ---------------- 内核：身份对照（治理对象）与治理决定
+-- 身份对照（治理对象）与治理决定
 CREATE TABLE IF NOT EXISTS identity (relation TEXT, from_id TEXT, to_id TEXT, score REAL, status TEXT, via TEXT, rank INTEGER, note TEXT, ord INTEGER,
                                      PRIMARY KEY (relation, from_id, to_id));
 CREATE TABLE IF NOT EXISTS decision (relation TEXT, from_id TEXT, to_id TEXT, decision TEXT, by_whom TEXT, at TEXT, note TEXT, PRIMARY KEY (relation, from_id, to_id));
--- ---------------- 连接：来源登记
+-- 产业事件（经中枢准入）：事件属性是一等字段；证据留在底座原库，这里只存引用；concerns 为事件涉及的对象
+CREATE TABLE IF NOT EXISTS event (id TEXT PRIMARY KEY, type TEXT, title TEXT, subject TEXT, object TEXT, participants TEXT, event_status TEXT,
+                                  occurred_at TEXT, reported_at TEXT, admitted_at TEXT, admission TEXT, source_key TEXT, record_id TEXT, record_kind TEXT,
+                                  corpus TEXT, review_status TEXT, evidence TEXT, context TEXT, binding_status TEXT, is_digest INTEGER, knowledge_status TEXT, digest TEXT);
+CREATE TABLE IF NOT EXISTS event_concern (event_id TEXT, ord INTEGER, target TEXT, target_type TEXT, name TEXT, level INTEGER, role TEXT, via TEXT,
+                                          PRIMARY KEY (event_id, ord));
+CREATE INDEX IF NOT EXISTS ix_event_concern_target ON event_concern(target);
+-- ======================== 本体中枢 · 假设区（hypothesis）：只引用事实区，不修改事实区
+CREATE TABLE IF NOT EXISTS scenario (id TEXT PRIMARY KEY, event_id TEXT, doc TEXT, digest TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS sim_run (id TEXT PRIMARY KEY, kind TEXT, scenario_id TEXT, parent_id TEXT, origin TEXT, doc TEXT, digest TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS plan_record (id TEXT PRIMARY KEY, chain_no INTEGER, doc TEXT, digest TEXT, created_at TEXT);
+-- ======================== 数据底座（base）：来源登记、收件箱（平台接入的原文）、原库访问审计
 CREATE TABLE IF NOT EXISTS source (name TEXT PRIMARY KEY, path TEXT, sha16 TEXT, rows INTEGER, imported_at TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS inbox (id TEXT PRIMARY KEY, doc TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS source_access (at TEXT, source TEXT, op TEXT, records INTEGER);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
--- ---------------- 外围（不进内核）
-CREATE TABLE IF NOT EXISTS signal (id TEXT PRIMARY KEY, doc TEXT, digest TEXT, created_at TEXT);
-CREATE TABLE IF NOT EXISTS scenario (id TEXT PRIMARY KEY, signal_id TEXT, doc TEXT, digest TEXT, created_at TEXT);
-CREATE TABLE IF NOT EXISTS outcome (id TEXT PRIMARY KEY, scenario_id TEXT, origin TEXT, doc TEXT, digest TEXT, created_at TEXT);
-CREATE TABLE IF NOT EXISTS finding (id TEXT PRIMARY KEY, kind TEXT, doc TEXT);
--- 多主体推演（wlp/agents/swarm/manager.py；参考 MiroFish 的模拟 / 任务 / 日志三类状态）
-CREATE TABLE IF NOT EXISTS swarm_sim (id TEXT PRIMARY KEY, outcome_id TEXT, status TEXT, report_status TEXT, policy TEXT, doc TEXT, created_at TEXT, updated_at TEXT);
-CREATE TABLE IF NOT EXISTS swarm_task (id TEXT PRIMARY KEY, sim_id TEXT, kind TEXT, status TEXT, progress INTEGER, message TEXT, error TEXT, created_at TEXT, updated_at TEXT);
-CREATE TABLE IF NOT EXISTS swarm_log (sim_id TEXT, seq INTEGER, at TEXT, stage TEXT, action TEXT, details TEXT);
-CREATE INDEX IF NOT EXISTS ix_swarm_log ON swarm_log(sim_id, seq);
-CREATE TABLE IF NOT EXISTS plan_record (id TEXT PRIMARY KEY, chain_no INTEGER, doc TEXT, digest TEXT, created_at TEXT);   -- 项目策划方案（情景空间）
+-- ======================== 群体智能编排层（agents）：智能体工作记忆、任务、日志、模型网关缓存
+CREATE TABLE IF NOT EXISTS ag_perception (event_id TEXT PRIMARY KEY, doc TEXT, at TEXT);          -- 产业事件智能体：识别过程（候选打分、命中词、企业角色）
+CREATE TABLE IF NOT EXISTS ag_finding (id TEXT PRIMARY KEY, kind TEXT, doc TEXT);                 -- 产业事件智能体：监测发现与预警（可重算）
+CREATE TABLE IF NOT EXISTS ag_swarm (id TEXT PRIMARY KEY, sim_run_id TEXT, status TEXT, report_status TEXT, policy TEXT, doc TEXT, created_at TEXT, updated_at TEXT);   -- 主体智能体群：环境、逐期记录、报告、对话
+CREATE TABLE IF NOT EXISTS ag_task (id TEXT PRIMARY KEY, agent TEXT, ref TEXT, kind TEXT, status TEXT, progress INTEGER, message TEXT, error TEXT, result TEXT, created_at TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS ag_log (ref TEXT, seq INTEGER, at TEXT, agent TEXT, stage TEXT, action TEXT, details TEXT);
+CREATE INDEX IF NOT EXISTS ix_ag_log ON ag_log(ref, seq);
 CREATE INDEX IF NOT EXISTS ix_product_node ON product(node_code);
 CREATE INDEX IF NOT EXISTS ix_product_firm ON product(enterprise_code);
 CREATE INDEX IF NOT EXISTS ix_identity_from ON identity(relation, from_id);
@@ -66,8 +75,76 @@ def connect(path=None) -> sqlite3.Connection:
         con.execute('DROP TABLE identity')
     for t in ('article', 'event_cluster'):      # 迁移：v0.1 把语料复制进库；v0.2 起原库只读连接，不再复制
         con.execute(f'DROP TABLE IF EXISTS {t}')
+    # 迁移：三层架构前的运行时表（信号 / 结论 / 发现 / 多主体）。都是运行时数据，丢弃后由 `python -m wlp reset` 重建
+    legacy = ('signal', 'outcome', 'finding', 'onto_event', 'swarm_sim', 'swarm_task', 'swarm_log')
+    have = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if have & set(legacy):
+        for t in legacy:
+            con.execute(f'DROP TABLE IF EXISTS {t}')
+        if 'scenario' in have and 'event_id' not in [r[1] for r in con.execute('PRAGMA table_info(scenario)')]:
+            con.execute('DROP TABLE scenario')
+        meta_set(con, 'needs_reset', True)
     con.executescript(DDL)
     return con
+
+
+# 每张表属于哪一层 / 哪一区（测试校验 DDL 中的表全部登记）
+ZONES = {
+    'fact': ('industry_node', 'enterprise', 'product', 'concept', 'dependency', 'roadmap_chain', 'chain_node', 'project', 'action_type', 'identity', 'decision', 'event', 'event_concern'),
+    'hypothesis': ('scenario', 'sim_run', 'plan_record'),
+    'base': ('source', 'inbox', 'source_access', 'meta'),
+    'agents': ('ag_perception', 'ag_finding', 'ag_swarm', 'ag_task', 'ag_log', 'llm_call'),
+}
+TABLE_ZONE = {t: z for z, ts in ZONES.items() for t in ts}
+# 快照（data/world_seed.db）只含事实区的世界数据与底座的来源登记；事件、假设区与编排层都是运行时数据
+SEED_TABLES = tuple(t for t in ZONES['fact'] if t not in ('event', 'event_concern', 'decision')) + ('source', 'meta')
+# reset 清理：假设区 + 编排层 + 事件与治理决定 + 收件箱与审计（世界数据、对照基线保持）
+RUNTIME_TABLES = ZONES['hypothesis'] + ZONES['agents'][:-1] + ('event', 'event_concern', 'decision', 'inbox', 'source_access')
+
+
+class ZoneViolation(Exception):
+    """假设区 / 编排层的写入试图修改事实区"""
+
+
+def guard_hypothesis(con, *, writer: str):
+    """返回一个只允许写假设区与编排层的执行器：推演、策划、多主体推演通过它落库，写事实区会被拒绝。
+    用法：w = guard_hypothesis(con, writer='impact'); w('INSERT INTO sim_run ...', args)"""
+    import re as _re
+    pat = _re.compile(r'^\s*(INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+(\w+)', _re.I)
+
+    def run(sql: str, args=()):
+        m = pat.match(sql)
+        if m and TABLE_ZONE.get(m.group(2)) not in ('hypothesis', 'agents'):
+            raise ZoneViolation(f'{writer} 不能写 {m.group(2)}（{TABLE_ZONE.get(m.group(2), "未登记")}）：假设区只能引用事实区，不能修改')
+        return con.execute(sql, args)
+    return run
+
+
+def write_seed(con, out) -> dict:
+    """静态世界快照：新库按当前 DDL 建表，只复制 SEED_TABLES（事实区世界数据 + 来源登记），VACUUM 清掉空闲页里的旧字符串"""
+    from pathlib import Path
+    out = Path(out)
+    if out.exists():
+        out.unlink()
+    c2 = sqlite3.connect(out)
+    c2.executescript(DDL)
+    n = {}
+    for t in SEED_TABLES:
+        cols = [r[1] for r in con.execute(f'PRAGMA table_info({t})')]
+        rows = con.execute(f'SELECT {",".join(cols)} FROM {t}').fetchall()
+        c2.executemany(f'INSERT INTO {t}({",".join(cols)}) VALUES({",".join("?" * len(cols))})', [tuple(r) for r in rows])
+        n[t] = len(rows)
+    c2.execute("DELETE FROM meta WHERE key='needs_reset'")
+    # 来源路径只保留仓库内相对路径（旧库可能记着本机绝对路径）
+    rel = {'platform.chain_table': 'data/sources/chain_table-official-v1-r1.xlsx', 'platform.enterprise_products': 'data/sources/enterprise_products-official-v1-r1.xlsx',
+           'lianjian': 'data/sources/lianjian.json', 'roadmap': 'data/sources/data_plan.json', 'lianjian.actions+bridge': 'data/sources/wse.json'}
+    for name, path in c2.execute('SELECT name, path FROM source').fetchall():
+        if path.startswith('/') and name in rel:
+            c2.execute('UPDATE source SET path=? WHERE name=?', (rel[name], name))
+    c2.commit()
+    c2.execute('VACUUM')
+    c2.close()
+    return n
 
 
 def meta_get(con, key, default=None):

@@ -4,6 +4,7 @@
   python -m wlp serve [--port 8780]   启动平台（API + 前端）
   python -m wlp status     世界版本、计数、对照状态
   python -m wlp reset      恢复演示初始状态（清运行时数据，重建本体事件）
+  python -m wlp seed       由当前世界库重建静态快照 data/world_seed.db（只含事实区世界数据与来源登记）
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ def main():
     sv.add_argument('--db', default=None, help='世界库路径（默认 data/world.db）')
     sub.add_parser('status')
     sub.add_parser('reset')
+    sub.add_parser('seed')
     a = ap.parse_args()
     if a.cmd == 'import':
         from wlp.base import importer
@@ -40,6 +42,9 @@ def main():
     elif a.cmd == 'reset':
         from wlp.platform import Platform
         print(json.dumps(Platform().reset(), ensure_ascii=False, indent=1))
+    elif a.cmd == 'seed':
+        from wlp.hub import store
+        print(json.dumps(store.write_seed(store.connect(), store.SEED_PATH), ensure_ascii=False))
     elif a.cmd == 'serve':
         from wlp.api import serve
         from pathlib import Path

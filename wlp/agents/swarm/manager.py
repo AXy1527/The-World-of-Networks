@@ -1,7 +1,9 @@
-"""manager.py —— 多主体推演的生命周期：创建 → 搭建环境 → 运行 → 报告 → 互动
+"""manager.py —— 主体智能体群：多主体推演的生命周期（创建 → 搭建环境 → 运行 → 报告 → 互动）
 
-对应 MiroFish 的 SimulationManager（状态机）+ TaskManager（异步任务与进度）+ ReportManager（报告与日志持久化），
-存储改为本平台的 SQLite（swarm_sim / swarm_task / swarm_log 三张表），不落散文件。
+对应 MiroFish 的 SimulationManager（状态机）+ TaskManager（异步任务与进度）+ ReportManager（报告与日志持久化）。
+三层架构下的存储：
+  编排层  ag_swarm（环境、逐期记录、报告、对话 —— 智能体的工作记忆）；任务与日志用公共的 ag_task / ag_log（orchestrator）
+  中枢    sim_run（kind=swarm，假设区）：推演结果摘要 + 采取的行动（took_action）+ 前提；被策划、报告、过期判定引用
 
 状态机（同 MiroFish SimulationStatus 的子集）：
   created → preparing → ready → running → completed（或 failed）
@@ -9,13 +11,12 @@
 任务（同 MiroFish TaskStatus）：pending → processing → completed / failed，带 progress 0—100 与 message，前端轮询。
 日志（同 MiroFish agent_log.jsonl 的思路）：每条 {seq, at, stage, action, details}，前端按 from_seq 增量拉取。
 
-与情景空间的关系：推演只读影响推演结论（outcome），结果存 swarm_sim，同样不写回本体；
-前提（结论摘要、世界版本、引擎摘要）变了，推演标为过期。
+推演只读中枢（影响推演结果、世界对象、行动目录），结果摘要写假设区，不修改事实区；
+前提（影响推演结果摘要、世界版本、引擎与主体规则摘要）变了，推演标为过期。
 """
 from __future__ import annotations
 
 import json
-import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -26,37 +27,44 @@ from wlp.agents.swarm import analysis as AN
 from wlp.agents.swarm import env as EN
 from wlp.agents.swarm import runner as RN
 
-DDL = '''
-CREATE TABLE IF NOT EXISTS swarm_sim (id TEXT PRIMARY KEY, outcome_id TEXT, status TEXT, report_status TEXT, policy TEXT, doc TEXT, created_at TEXT, updated_at TEXT);
-CREATE TABLE IF NOT EXISTS swarm_task (id TEXT PRIMARY KEY, sim_id TEXT, kind TEXT, status TEXT, progress INTEGER, message TEXT, error TEXT, created_at TEXT, updated_at TEXT);
-CREATE TABLE IF NOT EXISTS swarm_log (sim_id TEXT, seq INTEGER, at TEXT, stage TEXT, action TEXT, details TEXT);
-CREATE INDEX IF NOT EXISTS ix_swarm_log ON swarm_log(sim_id, seq);
-'''
-
 now = lambda: datetime.now(timezone.utc).isoformat(timespec='seconds')
+AGENT = 'swarm'
 
 
 class SwarmManager:
     def __init__(self, platform):
         self.p = platform
         self.con = platform.con
-        self.con.executescript(DDL)
-        self.lock = threading.RLock()
+        self.orch = platform.orch
+        self.lock = platform.lock
 
-    # ------------------------------------------------------------ 存取
+    # ------------------------------------------------------------ 存取：工作记忆在编排层，结果摘要进中枢假设区
     def _save(self, sim: dict):
         sim['updated_at'] = now()
         with self.lock:
-            self.con.execute('INSERT OR REPLACE INTO swarm_sim VALUES(?,?,?,?,?,?,?,?)',
-                             (sim['id'], sim['outcome_id'], sim['status'], sim['report_status'], sim['policy'], json.dumps(sim, ensure_ascii=False), sim['created_at'], sim['updated_at']))
+            self.p.hyp('INSERT OR REPLACE INTO ag_swarm VALUES(?,?,?,?,?,?,?,?)',
+                       (sim['id'], sim['id'], sim['status'], sim['report_status'], sim['policy'], json.dumps(sim, ensure_ascii=False), sim['created_at'], sim['updated_at']))
+            if sim.get('summary'):
+                self.p.save_sim_run(self.sim_run_doc(sim), 'swarm', None, sim['outcome_id'], 'swarm')
             self.con.commit()
 
+    def sim_run_doc(self, sim: dict) -> dict:
+        """中枢假设区里的多主体推演结果：摘要、采取的行动（映射到中枢行动类型）、前提"""
+        S = sim['summary']
+        took = [dict(agent=x['agent_id'], action=x['hub_action'], agent_action=x['action'], period=x['round'], effective_at=x['effective_at'], decided_by=x['decided_by'])
+                for x in sim['run']['actions'] if x.get('hub_action')]
+        doc = dict(kind='wlp.sim_run.swarm', id=sim['id'], created_at=sim['created_at'], evaluates=sim['outcome_id'], policy=sim['policy'],
+                   summary={k: S.get(k) for k in ('agents', 'roles', 'actions', 'by_action', 'exposure_base', 'exposure_run', 'exposure_cut', 'late_actions', 'duration', 'decided_by')},
+                   took_action=took, premises=sim['premises'], knowledge_status='H', run_digest=sim.get('digest'))
+        doc['digest'] = digest(doc)
+        return doc
+
     def get(self, sid: str) -> dict | None:
-        r = self.con.execute('SELECT doc FROM swarm_sim WHERE id=?', (sid,)).fetchone()
+        r = self.con.execute('SELECT doc FROM ag_swarm WHERE id=?', (sid,)).fetchone()
         return json.loads(r['doc']) if r else None
 
     def list(self, outcome_id: str | None = None) -> list:
-        q = 'SELECT doc FROM swarm_sim' + (' WHERE outcome_id=?' if outcome_id else '') + ' ORDER BY created_at DESC'
+        q = 'SELECT doc FROM ag_swarm' + (" WHERE json_extract(doc,'$.outcome_id')=?" if outcome_id else '') + ' ORDER BY created_at DESC'
         out = []
         for r in self.con.execute(q, (outcome_id,) if outcome_id else ()):
             d = json.loads(r['doc'])
@@ -65,40 +73,24 @@ class SwarmManager:
                             title=((d.get('report') or {}).get('outline') or {}).get('title'), staleness=self.staleness(d)))
         return out
 
+    # ------------------------------------------------------------ 日志与任务：编排层公共机制
     def log(self, sid: str, stage: str, action: str, details=None):
-        with self.lock:
-            seq = (self.con.execute('SELECT MAX(seq) m FROM swarm_log WHERE sim_id=?', (sid,)).fetchone()['m'] or 0) + 1
-            self.con.execute('INSERT INTO swarm_log VALUES(?,?,?,?,?,?)', (sid, seq, now(), stage, action, json.dumps(details or {}, ensure_ascii=False)))
-            self.con.commit()
+        self.orch.log(sid, AGENT, stage, action, details)
 
     def logs(self, sid: str, from_seq: int = 0) -> list:
-        return [dict(seq=r['seq'], at=r['at'], stage=r['stage'], action=r['action'], details=json.loads(r['details']))
-                for r in self.con.execute('SELECT * FROM swarm_log WHERE sim_id=? AND seq>? ORDER BY seq', (sid, from_seq))]
+        return self.orch.logs(sid, from_seq)
 
-    # ------------------------------------------------------------ 任务（异步 + 进度）
     def _task(self, sid: str, kind: str) -> str:
-        tid = 'TSK-' + uuid.uuid4().hex[:10]
-        with self.lock:
-            self.con.execute('INSERT INTO swarm_task VALUES(?,?,?,?,?,?,?,?,?)', (tid, sid, kind, 'pending', 0, '排队中', None, now(), now()))
-            self.con.commit()
-        return tid
+        return self.orch.task_new(AGENT, sid, kind)
 
     def _progress(self, tid: str, progress: int, message: str, status: str = 'processing', error: str | None = None):
-        with self.lock:
-            self.con.execute('UPDATE swarm_task SET status=?, progress=?, message=?, error=?, updated_at=? WHERE id=?', (status, int(progress), message, error, now(), tid))
-            self.con.commit()
+        self.orch.progress(tid, progress, message, status, error)
 
     def task(self, tid: str) -> dict | None:
-        r = self.con.execute('SELECT * FROM swarm_task WHERE id=?', (tid,)).fetchone()
-        return dict(r) if r else None
+        return self.orch.task(tid)
 
     def _spawn(self, tid: str, fn):
-        def wrap():
-            try:
-                fn()
-            except Exception as e:  # noqa: BLE001
-                self._progress(tid, 100, '失败', 'failed', str(e)[:400])
-        threading.Thread(target=wrap, daemon=True).start()
+        self.orch.spawn(tid, fn)
 
     # ------------------------------------------------------------ Step 1：创建
     def create(self, outcome_id: str, policy: str = 'rule', injections: list | None = None) -> dict:

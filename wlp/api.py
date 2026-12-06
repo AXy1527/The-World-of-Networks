@@ -93,7 +93,7 @@ class App:
         return dict(version=W.version, crosswalk=W.crosswalk_version, lianjian=meta_get(con, 'lianjian_version'),
                     counts=dict(IndustryNode=len(W.nodes), Enterprise=len(W.enterprises), Product=cnt('product'), ProductConcept=len(W.concepts), Dependency=len(W.dependencies),
                                 RoadmapChain=len(W.chains), ChainNode=cnt('chain_node'), Project=cnt('project'), ActionType=len(W.actions),
-                                OntologyEvent=cnt('onto_event'), Outcome=cnt('outcome'), Plan=cnt('plan_record'), Decision=cnt('decision')),
+                                OntologyEvent=cnt('event'), Outcome=cnt('sim_run'), Plan=cnt('plan_record'), Decision=cnt('decision')),
                     attach_status={r['attach_status']: r['c'] for r in con.execute('SELECT attach_status, COUNT(*) c FROM product GROUP BY attach_status')},
                     identity=ids, sources=[dict(r) for r in con.execute('SELECT * FROM source ORDER BY name')], tree=tree,
                     object_types={k: dict(label=v['label'], meaning=v['meaning'], zone=v.get('zone')) for k, v in schema['object_types'].items()},
@@ -148,16 +148,16 @@ class App:
         if eid.startswith('SRC:'):
             _, key, rid = eid.split(':', 2)
             d = self.p.events.detail_source(key, rid)
-            return dict(d, id=eid, in_ontology='SIG-' + rid in self.p.events.members())
+            return dict(d, id=eid, in_ontology='EV-' + rid in self.p.events.members())
         s = self.p.signal(eid)
         if not s:
             raise KeyError(eid)
         sc = self.p.scenario_of(eid)
-        o = self.p.con.execute('SELECT id FROM outcome WHERE scenario_id=? ORDER BY created_at DESC LIMIT 1', (sc['id'],)).fetchone() if sc else None
+        oid = self.p.outcome_of_scenario(sc['id']) if sc else None
         m = self.p.events.members().get(eid) or {}
-        out = self.p.outcome(o['id']) if o else None
+        out = self.p.outcome(oid) if oid else None
         chains = sorted({x['chain_no'] for x in (out['result']['roadmap_nodes'] if out else [])})
-        return dict(tier='ontology', id=eid, signal=s, scenario=sc, outcome=o['id'] if o else None, stop=stop_of(sc, s, bool(o)) if sc else None,
+        return dict(tier='ontology', id=eid, signal=s, scenario=sc, outcome=oid, stop=stop_of(sc, s, bool(oid)) if sc else None, concerns=self.p.events.concerns(eid),
                     membership=dict(m, pinned=self.p.events.pinned(eid)), affected_chains=[dict(no=no, name=self.p.W.chains[no]['name']) for no in chains])
 
     def ingest(self, body):

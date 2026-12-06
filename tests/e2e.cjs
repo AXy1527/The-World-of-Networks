@@ -48,7 +48,7 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
 
   // ---------------- A 事件 → 影响 → 策划
   await p.click('[data-seg="evTier"][data-val="ontology"]'); await settle();
-  await p.click('[data-ev="SIG-evc-demo-reducer-halt-001"]'); await settle();
+  await p.click('[data-ev="EV-evc-demo-reducer-halt-001"]'); await settle();
   ok('A1 事件详情：五步管线与「查看影响」', (await p.locator('.pipe > div').count()) === 5 && (await p.locator('button[data-open-out]').count()) === 1);
   await shot('A1_event');
   await p.click('button[data-open-out]'); await settle();

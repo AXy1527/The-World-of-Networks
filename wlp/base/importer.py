@@ -57,11 +57,12 @@ def run(db=None, log=print) -> dict:
     counts = {}
 
     def reg(name, path, rows, note=''):
-        con.execute('INSERT OR REPLACE INTO source VALUES(?,?,?,?,?,?)', (name, str(path), sha16_bytes(Path(path).read_bytes()), rows, now, note))
+        con.execute('INSERT OR REPLACE INTO source VALUES(?,?,?,?,?,?)', (name, rel(path), sha16_bytes(Path(path).read_bytes()), rows, now, note))
         counts[name] = rows
         log(f'  {name:22s} {rows:>7,} 行  {path}')
 
     p = lambda k: SRC_ROOT / SOURCES[k]
+    rel = lambda path: str(Path(path).resolve().relative_to(SRC_ROOT.resolve())) if Path(path).resolve().is_relative_to(SRC_ROOT.resolve()) else Path(path).name   # 只记相对路径，不暴露本机目录
     for t in ('industry_node', 'enterprise', 'product', 'concept', 'dependency', 'roadmap_chain', 'chain_node', 'project', 'action_type', 'source'):
         con.execute(f'DELETE FROM {t}')
 

@@ -164,7 +164,7 @@ def build(W, sig: dict, created_at: str | None = None, override: dict | None = N
             elif params[k]['source'] == 'default':
                 warns.append(f"{lab}取我方设定值：{params[k]['basis']}")
     ks = max([sig['knowledge_status'], 'I' if anchor['status'] in ('candidate', 'manual') else 'C'] + [params[k]['status'] for k in params if params[k]['value'] is not None], key='FCIH'.index)
-    sc = dict(kind='wlp.scenario', id=sig['id'].replace('SIG-', 'SCN-') + ('-M' if ov else ''), created_at=created_at or datetime.now(timezone.utc).isoformat(timespec='seconds'),
+    sc = dict(kind='wlp.scenario', id='SCN-' + sig['id'].split('-', 1)[1] + ('-M' if ov else ''), created_at=created_at or datetime.now(timezone.utc).isoformat(timespec='seconds'),
               signal_ref=dict(id=sig['id'], digest=sig['digest']), ontology=dict(event_ontology=O['version'], crosswalk=W.crosswalk_version, world=W.version),
               mapping=dict(type=etype, type_source=type_src, subtype=subtype, subtype_label=sd['label'] if sd else None, subtype_source=src, cue=cue, simulable=simulable, computable=computable,
                            engine=sd['engine'] if sd else None, polarity=-1 if subtype in NEG else 1 if subtype else 0, anchor_role=td.get('anchor_role') if td else None),
