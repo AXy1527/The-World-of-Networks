@@ -645,6 +645,29 @@ def _():
     return f"中枢事件 {r['sweep']['members']} · 新派生情景 {r['new_scenarios']} · 新推演 {r['new_outcomes']} · 日志 {len(lg)} 条"
 
 
+@case('编排层 · 工作流：从一条事件跑「情景 → 影响推演 → 多主体推演 → 策划叠加」，每一步产物都是中枢对象且相互引用；日志按步骤记录')
+def _():
+    from wlp.agents.workflow import Workflows
+    from wlp.agents.swarm.manager import SwarmManager
+    Q = Platform(_copy_db())
+    W = Workflows(Q, SwarmManager(Q))
+    w = W.start('EV-evc-demo-reducer-halt-001', sync=True)
+    st = W.get(w['id'])['state']
+    pr = st['products']
+    assert set(pr) == {'scenario', 'impact', 'swarm', 'plan'}, st
+    o = Q.outcome(pr['impact'])
+    assert o['scenario_ref']['id'] == pr['scenario']
+    sr = json.loads(Q.con.execute('SELECT doc FROM sim_run WHERE id=?', (pr['swarm'],)).fetchone()['doc'])
+    assert sr['evaluates'] == pr['impact'] and sr['took_action']
+    plans = {p['id']: p for p in Q.plans()}
+    assert pr['plan'] and all(plans[i]['shock_outcome'] == pr['impact'] for i in pr['plan'])
+    row = st['plan_rows'][0]
+    assert row['p_target']['with_projects'] >= row['p_target']['no_action']
+    steps = [x['agent'] for x in W.get(w['id'])['logs']]
+    assert steps.index('scenario') < steps.index('impact') < steps.index('swarm') < steps.index('plan')
+    return f"{pr['scenario']} → {pr['impact']} → {pr['swarm']} → {len(pr['plan'])} 个方案；{row['chain']} 达标概率 原清单 {round(row['p_target']['with_projects'] * 100)}% / 不行动 {round(row['p_target']['no_action'] * 100)}%"
+
+
 @case('中枢假设区：多主体推演完成后结果摘要写入 sim_run（kind=swarm），评估的影响推演、采取的行动（映射到中枢行动类型）可追溯；逐期日志留在编排层')
 def _():
     Q, M = _swarm_tmp()

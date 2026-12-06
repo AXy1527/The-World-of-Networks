@@ -18,6 +18,8 @@
   GET  /api/agents/tasks/<tid> · /api/agents/logs/<ref>?from=N
   GET  /api/agents/event_agent/perception/<事件编号>   事件智能体的识别过程（候选得分、命中词）—— 不在中枢
   POST /api/agents/event_agent/scan {as_of?}          事件扫描（异步任务）：扫描原库 → 提案 → 中枢准入 → 派生情景 → 监测发现
+  GET  /api/workflows · /api/workflows/<id>           工作流列表 / 详情（步骤、产物编号、日志）
+  POST /api/workflows {event_id, steps?, policy?}     从一条中枢事件跑工作流：情景 → 影响推演 → 多主体推演 → 策划叠加 →（报告）
 推演
   POST /api/simulate {concept, engine, magnitude, duration, polarity, subject?, save?}
   GET  /api/outcomes · /api/outcomes/<id> · POST /api/outcomes/<id>/replay
@@ -310,6 +312,13 @@ class App:
             self._swarm = SwarmManager(self.p)
         return self._swarm
 
+    @property
+    def workflows(self):
+        if not hasattr(self, '_wf'):
+            from wlp.agents.workflow import Workflows
+            self._wf = Workflows(self.p, self.swarm)
+        return self._wf
+
     def swarm_detail(self, sid):
         s = self.swarm.get(sid)
         if not s:
@@ -338,6 +347,7 @@ class App:
             dict(key='swarm', name='主体智能体群', reads='影响推演结果 · 企业挂接 · 行动目录', writes='多主体推演结果与采取的行动（sim_run kind=swarm）',
                  memory=dict(sims=cnt('SELECT COUNT(*) FROM ag_swarm')), count=cnt("SELECT COUNT(*) FROM sim_run WHERE kind='swarm'"), code='wlp/agents/swarm/'),
             dict(key='planner', name='策划智能体', reads='链图 · 项目 · 推演结果', writes='方案（plan_record）', memory=dict(), count=cnt('SELECT COUNT(*) FROM plan_record'), code='wlp/agents/planner.py · wlp/hub/plan.py'),
+            dict(key='workflow', name='工作流', reads='各智能体产物的编号', writes='不写中枢（只编排）', memory=dict(), count=cnt("SELECT COUNT(*) FROM ag_task WHERE agent='workflow'"), code='wlp/agents/workflow.py'),
             dict(key='brief', name='报告 / 解读智能体', reads='推演结果 · 事件 · 方案', writes='不写中枢（只读）', memory=dict(), code='wlp/agents/brief.py · wlp/agents/swarm/agents.py'),
         ]
         return dict(agents=A, llm=dict(calls=cnt('SELECT COUNT(*) FROM llm_call')),
@@ -426,6 +436,12 @@ class App:
             if path == '/api/ontology': return self.ontology(q)
             if path == '/api/hub/model': return self.hub_model(q)
             if path == '/api/agents': return self.agents(q)
+            if path == '/api/workflows': return dict(steps=self.workflows.steps(), items=self.workflows.list())
+            if (x := m(r'/api/workflows/([\w-]+)')):
+                w = self.workflows.get(x.group(1))
+                if not w:
+                    raise KeyError(x.group(1))
+                return w
             if (x := m(r'/api/agents/tasks/([\w-]+)')):
                 t = P.orch.task(x.group(1))
                 if not t:
@@ -490,6 +506,10 @@ class App:
             if path == '/api/plans': return self.plan_save(body)
             if path == '/api/identity/decide': return self.decide(body)
             if path == '/api/run': return P.run_corpus()
+            if path == '/api/workflows':
+                if 'report' in (body.get('steps') or []):
+                    self._need('swarm')
+                return self.workflows.start(body['event_id'], body.get('steps'), body.get('policy') or 'rule')
             if path == '/api/agents/event_agent/scan':
                 from wlp.agents.event_agent.agent import scan_task
                 return dict(task_id=scan_task(P, body.get('as_of')))
