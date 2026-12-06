@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import re
 
-from ..llm import parse_json
+from wlp.agents.llm import parse_json
 
 SYS_EXPLAIN = '''你是产业链风险研判员。根据给定的推演事实，用中文为产业主管部门写一段解读。
 要求：只依据事实，每个要点末尾用 [F编号] 标注依据；不新增事实、不改数字；结论审慎，说明这是基于候选参数的推断。

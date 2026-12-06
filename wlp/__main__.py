@@ -25,8 +25,9 @@ def main():
     sub.add_parser('reset')
     a = ap.parse_args()
     if a.cmd == 'import':
-        from . import importer, store
-        from .ontology import governance
+        from wlp.base import importer
+        from wlp.hub import store
+        from wlp.hub.ontology import governance
         t = time.time()
         print('导入数据来源：')
         importer.run()
@@ -34,18 +35,18 @@ def main():
         print(' ', json.dumps(governance.rebuild(store.connect()), ensure_ascii=False))
         print(f'完成，用时 {time.time() - t:.0f} 秒')
     elif a.cmd == 'run':
-        from .platform import Platform
+        from wlp.platform import Platform
         print(json.dumps(Platform().run_corpus(), ensure_ascii=False, indent=1))
     elif a.cmd == 'reset':
-        from .platform import Platform
+        from wlp.platform import Platform
         print(json.dumps(Platform().reset(), ensure_ascii=False, indent=1))
     elif a.cmd == 'serve':
-        from .api import serve
+        from wlp.api import serve
         from pathlib import Path
         serve(a.host, a.port, Path(a.db) if a.db else None)
     elif a.cmd == 'status':
-        from .api import App
-        from .platform import Platform
+        from wlp.api import App
+        from wlp.platform import Platform
         w = App(Platform()).world({})
         print(json.dumps({k: w[k] for k in ('version', 'crosswalk', 'lianjian', 'counts', 'identity')}, ensure_ascii=False, indent=1))
 

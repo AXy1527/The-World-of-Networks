@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
-from ..util import digest, load_yaml
+from wlp.util import digest, load_yaml
 
 VERSION = 'wlp.sense/0.1(linker+enterprise_product+concept_vocab)'
 

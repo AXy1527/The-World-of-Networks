@@ -11,12 +11,13 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime, timezone
 
-from ..sim import engine as E
-from ..sim import network as N
-from ..sim import net_of
-from ..sim.rules import SCENARIO_TYPES
-from ..util import digest
-from .rules import ACTIONS, P, ROLES
+from wlp.hub.sim import engine as E
+from wlp.hub.sim import network as N
+from wlp.hub.sim import net_of
+from wlp.hub.sim.rules import SCENARIO_TYPES
+from wlp.util import digest
+from wlp.agents.swarm import rules as RULES
+from wlp.agents.swarm.rules import ACTIONS, P, ROLES
 
 
 def _det(code: str, lo: int, hi: int) -> int:
@@ -106,7 +107,7 @@ def build(W, outcome: dict, subject: str | None = None, llm_persona=None) -> dic
     periods = max(P('periods.min'), min(P('periods.max'), last_arrival + duration + 4))
     config = dict(periods=periods, duration=duration, magnitude=req['magnitude'], engine=req['engine'], concept=src, polarity=req['polarity'],
                   policy='rule', injections=[],
-                  params={k: dict(value=v['value'], label=v['label'], calibrated=v['calibrated']) for k, v in __import__('wlp.swarm.rules', fromlist=['PARAMS']).PARAMS.items()})
+                  params={k: dict(value=v['value'], label=v['label'], calibrated=v['calibrated']) for k, v in RULES.PARAMS.items()})
     if llm_persona:
         try:
             ps = llm_persona(agents, outcome)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 
-from .rules import ACTIONS, ROLES
+from wlp.agents.swarm.rules import ACTIONS, ROLES
 
 EFFECT_ACTIONS = {'draw_inventory', 'switch_supplier', 'expand_capacity', 'coordinate_supply', 'issue_policy', 'launch_recruit'}
 

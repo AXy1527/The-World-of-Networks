@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from . import terms as T
+from wlp.agents.event_agent import terms as T
 
 MIN_NODE_SCORE, MIN_ENTERPRISE_NAME, MAX_NODES, MAX_ENTERPRISES = 1.2, 4, 5, 10
 DIGEST_TITLE = re.compile(r'^\d+\s*点\s*\d+\s*氪|早报|晚报|日报速览|一周要闻|要闻速递|新闻早知道')

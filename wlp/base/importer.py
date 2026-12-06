@@ -6,7 +6,7 @@
   路线图     data/sources/data_plan.json      —— 从 data_plan.js 提取的纯 JSON
   行动与桥接 data/sources/wse.json           —— 链见 12 类行动；推演侧桥接表
 每个来源记录路径、摘要与行数；导入后平台运行不再依赖这些文件。
-事件（资讯语料、事件簇）不在这里导入：历史事件留在原库，由 wlp/events.py 只读连接，新近事件进入本体（config/event_store.yaml）。
+事件（资讯语料、事件簇）不在这里导入：历史事件留在原库，由 wlp/hub/events.py 只读连接，新近事件进入本体（config/event_store.yaml）。
 """
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .store import connect, meta_set
-from .util import SOURCES_ROOT, sha16_bytes
+from wlp.hub.store import connect, meta_set
+from wlp.util import SOURCES_ROOT, sha16_bytes
 
 SRC_ROOT = SOURCES_ROOT
 SOURCES = dict(
@@ -123,6 +123,6 @@ def run(db=None, log=print) -> dict:
     meta_set(con, 'roadmap_bridge', W['bridge']['byConcept'])
     reg('lianjian.actions+bridge', p('wse'), len(W['lianjian_actions']), '12 类行动；路线图节点 ↔ 概念桥接表（候选）')
 
-    # ---- 资讯语料与事件簇：不导入。它们留在原库，由 wlp/events.py 只读连接（该留的留，该进的进）
+    # ---- 资讯语料与事件簇：不导入。它们留在原库，由 wlp/hub/events.py 只读连接（该留的留，该进的进）
     con.commit()
     return counts

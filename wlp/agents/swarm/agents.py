@@ -15,9 +15,9 @@ from __future__ import annotations
 import json
 import re
 
-from ..llm import LLMError, parse_json
-from . import analysis as AN
-from .rules import ACTIONS, ROLES
+from wlp.agents.llm import LLMError, parse_json
+from wlp.agents.swarm import analysis as AN
+from wlp.agents.swarm.rules import ACTIONS, ROLES
 
 PURPOSE = dict(persona='swarm.persona.v1', decide='swarm.decide.v1', interview='swarm.interview.v1',
                outline='swarm.outline.v1', section='swarm.section.v1', chat='swarm.chat.v1')

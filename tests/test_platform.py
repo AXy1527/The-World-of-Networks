@@ -22,9 +22,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CLAW = ROOT.parent
 sys.path.insert(0, str(ROOT))
-from wlp import scenario as SC  # noqa: E402
-from wlp import sim, store  # noqa: E402
-from wlp.ontology import governance  # noqa: E402
+from wlp.hub import scenario as SC  # noqa: E402
+from wlp.hub import sim, store  # noqa: E402
+from wlp.hub.ontology import governance  # noqa: E402
 from wlp.platform import AT, Platform  # noqa: E402
 from wlp.util import digest  # noqa: E402
 
@@ -201,7 +201,7 @@ def _():
     ref_js = CLAW / 'industrial_agentic_rag_web/js/plan_engine.js'
     if not ref_js.exists():
         return '跳过'
-    from wlp import plan as PL
+    from wlp.hub import plan as PL
     script = '''const vm=require('vm'),fs=require('fs');const ctx={console};ctx.globalThis=ctx;ctx.window=ctx;vm.createContext(ctx);
 const R=process.argv[1];['data_plan','plan_engine'].forEach(f=>vm.runInContext(fs.readFileSync(R+f+'.js','utf8').replace(/window\\./g,'globalThis.'),ctx));
 vm.runInContext(`const E=PlanEngine,D=PLAN_DATA;const out={};D.chains.forEach(c=>{const ps=D.projects.filter(p=>p.chain===c.name);const s=E.simulate({chains:[c]},ps);
@@ -355,7 +355,7 @@ def _stub_factory():
 
 @case('大模型 · 未配置：平台照常按规则运行，接口 503 且说明如何配置；情景里没有 llm 字段')
 def _():
-    from wlp.llm import Client
+    from wlp.agents.llm import Client
     assert not P.llm.available or True
     c = Client(None)
     c.cfg['api_key'] = ''
@@ -374,7 +374,7 @@ def _():
 
 @case('大模型 · 事件抽取：引用对不上原文的字段被丢弃；规则抽不到的方向、强度、持续期由模型补上；规则已有的动作词方向不被覆盖；结果缓存')
 def _():
-    from wlp.llm import Client
+    from wlp.agents.llm import Client
     tmp = Path(tempfile.mkdtemp()) / 'w.db'
     shutil.copy(store.DB_PATH, tmp)
     Q = Platform(tmp)
@@ -391,7 +391,7 @@ def _():
     Q.plan(s['id'], at=AT)
     assert len(seen) == n, '第二次应命中缓存'
     # 规则抽不到强度时（原文无「停产」等词）由模型补：用有效引用的应答直接喂给情景构造
-    from wlp import scenario as SC2
+    from wlp.hub import scenario as SC2
     sig = Q.ingest_article(dict(id='t-llm-ex3', title='精密减速器供应紧张', content='精密减速器供应紧张，交期拉长至半年，预计供货减少三成。'), AT)
     L3 = dict(model='stub', event_type=dict(value='产能变化', quote='供应紧张'), direction=dict(value='capacity_cut', quote='供货减少三成'), subtype='S3', magnitude=dict(value=0.3, quote='供货减少三成'),
               duration=dict(value=6, quote='交期拉长至半年'), concept=dict(value='D0605', quote='精密减速器'))
@@ -404,8 +404,8 @@ def _():
 
 @case('大模型 · 研判解读与态势简报：只保留引用了有效事实编号的要点')
 def _():
-    from wlp.llm import Client
-    from wlp.reason import brief as BR
+    from wlp.agents.llm import Client
+    from wlp.agents import brief as BR
     stub, _ = _stub_factory()
     c = Client(None, stub)
     o = P.outcome('OUT-evc-demo-reducer-halt-001')
@@ -418,8 +418,8 @@ def _():
 
 @case('大模型 · 策划智能体：工具调用读链与冲击、引擎评估两套方案；模型写错的概率以引擎为准，未评估方案和对不上的百分数被标出')
 def _():
-    from wlp.llm import Client
-    from wlp.reason import planner_agent as PA
+    from wlp.agents.llm import Client
+    from wlp.agents import planner as PA
     stub, _ = _stub_factory()
     r = PA.run(P, Client(None, stub), 95, 'OUT-evc-demo-reducer-halt-001')
     assert [s['tool'] for s in r['steps']] == ['get_chain', 'get_shock', 'evaluate_plan', 'evaluate_plan']
@@ -433,7 +433,7 @@ def _():
 
 # ======================================================== 五、多主体推演（参考 MiroFish 五步流水线）
 def _swarm_tmp():
-    from wlp.swarm.manager import SwarmManager
+    from wlp.agents.swarm.manager import SwarmManager
     tmp = Path(tempfile.mkdtemp()) / 'w.db'
     shutil.copy(store.DB_PATH, tmp)
     Q = Platform(tmp)
@@ -442,7 +442,7 @@ def _swarm_tmp():
 
 @case('多主体 · 环境：主体来自企业产品表真实挂接（事件主体 / 替代供给方 / 下游 / 政府），数值属性由数据算出，可复现')
 def _():
-    from wlp.swarm import env as EN
+    from wlp.agents.swarm import env as EN
     o = P.outcome('OUT-evc-demo-reducer-halt-001')
     e1, e2 = EN.build(W, o), EN.build(W, o)
     assert e1['digest'] == e2['digest'], '同一结论两次搭建应一致'
@@ -459,8 +459,8 @@ def _():
 
 @case('多主体 · 时机口径：下游切换供应商时滞 = 影响推演 IOPE 切换周期；政府政策滞后 = IOPE 政策窗口')
 def _():
-    from wlp.swarm import env as EN, rules as SR
-    from wlp.sim import engine as E, network as N, net_of
+    from wlp.agents.swarm import env as EN, rules as SR
+    from wlp.hub.sim import engine as E, network as N, net_of
     o = P.outcome('OUT-evc-demo-reducer-halt-001')
     env = EN.build(W, o)
     a = next(x for x in env['agents'] if x['role'] == 'downstream')
@@ -473,7 +473,7 @@ def _():
 
 @case('多主体 · 规则推演：确定可复现；动作改变主体承受的冲击（低于不行动基线）；库存只缓冲企业自身、不放大到环节')
 def _():
-    from wlp.swarm import env as EN, runner as RN, analysis as AN
+    from wlp.agents.swarm import env as EN, runner as RN, analysis as AN
     o = P.outcome('OUT-evc-demo-reducer-halt-001')
     env = EN.build(W, o)
     r1, r2, b = RN.run(W, env), RN.run(W, env), RN.baseline(W, env)
@@ -489,7 +489,7 @@ def _():
 
 @case('多主体 · 上帝视角注入：第 1 期起停产延长到 16 期 → 推演期数随之延长，不行动基线冲击变大，出现切换供应商与扶持政策等中长期动作')
 def _():
-    from wlp.swarm import env as EN, runner as RN, analysis as AN
+    from wlp.agents.swarm import env as EN, runner as RN, analysis as AN
     o = P.outcome('OUT-evc-demo-reducer-halt-001')
     e0 = EN.build(W, o)
     e1 = json.loads(json.dumps(e0))
@@ -503,8 +503,8 @@ def _():
 
 @case('多主体 · 大模型决策：动作集外 / 已做过的选项退回规则并标 decided_by=rule；模型失败时整期退回规则')
 def _():
-    from wlp.llm import Client
-    from wlp.swarm import env as EN, runner as RN, agents as AG
+    from wlp.agents.llm import Client
+    from wlp.agents.swarm import env as EN, runner as RN, agents as AG
 
     def stub(body):
         rows = json.loads(body['messages'][-1]['content'].split('活跃主体：', 1)[1])
@@ -527,7 +527,7 @@ def _():
 
 @case('多主体 · 报告智能体（ReACT）：先大纲后逐章；工具次数不足被要求继续；伪造的工具结果被剔除；无效事实编号的句子被删除')
 def _():
-    from wlp.llm import Client
+    from wlp.agents.llm import Client
     Q, M = _swarm_tmp()
     seen = []
 
@@ -591,8 +591,8 @@ def _():
 
 @case('多主体 · 访谈防编造：记录写明「没有采取任何动作」；回答声称做过未做的动作会被指出并重答，否定说法不误判')
 def _():
-    from wlp.llm import Client
-    from wlp.swarm import agents as AG, analysis as AN, env as EN, runner as RN
+    from wlp.agents.llm import Client
+    from wlp.agents.swarm import agents as AG, analysis as AN, env as EN, runner as RN
     env = EN.build(W, P.outcome('OUT-evc-demo-reducer-halt-001'))
     run, base = RN.run(W, env), RN.baseline(W, env)
     idle = next(a for a in env['agents'] if a['role'] == 'downstream' and not any(x['agent_id'] == a['id'] for x in run['actions'])) if any(

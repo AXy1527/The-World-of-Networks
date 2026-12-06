@@ -4,7 +4,7 @@
   1. 小类：本体默认 subtype；有 direction_cues 时用原文动作词覆盖（停产 → S1，扩产 → S2）
   2. 锚点：信号挂接的平台节点（L4 优先，且优先事件客体 / 标题提到的产品）→ 身份对照 → 产品概念
   3. 参数：强度与持续期从原文抽；「停产」未说占比取本体默认值（假设 H）；抽不到为 missing
-大模型抽取（wlp/reason/extract.py，可选）参与三步，每项都带原文引用，知识状态 I：
+大模型抽取（wlp/agents/event_agent/extract.py，可选）参与三步，每项都带原文引用，知识状态 I：
   类型   规则判为不可推演 / 其他，而模型给出可推演类型时，改用模型类型
   方向   优先级：人工 > 原文动作词 > 模型 > 本体默认
   锚点   模型从规则给出的候选产品概念中选定（不能新造）；规则锚点缺失时补上
@@ -17,7 +17,7 @@ import re
 from datetime import datetime, timezone
 from functools import lru_cache
 
-from .util import digest, load_yaml
+from wlp.util import digest, load_yaml
 
 CN = {'一': 1, '两': 2, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10, '十二': 12}
 NEG = {'S1', 'S3', 'D2', 'T3', 'C1', 'L1', 'L3'}

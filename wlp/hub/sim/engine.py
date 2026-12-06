@@ -12,8 +12,8 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
-from .network import Network, derive_view, edge_in_rels
-from .rules import CHAIN_TH, NODE_SCORE, R4, SCENARIO_TYPES, STRATEGIES, P, impact_level, resilience_grade
+from wlp.hub.sim.network import Network, derive_view, edge_in_rels
+from wlp.hub.sim.rules import CHAIN_TH, NODE_SCORE, R4, SCENARIO_TYPES, STRATEGIES, P, impact_level, resilience_grade
 
 jround = lambda x: math.floor(x + 0.5)          # JS Math.round
 clamp01 = lambda x: max(0.0, min(1.0, x))

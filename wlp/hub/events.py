@@ -18,8 +18,8 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .sense import signal as SG
-from .util import SOURCES_ROOT, digest, load_yaml, sha16_bytes
+from wlp.agents.event_agent import perceive as SG
+from wlp.util import SOURCES_ROOT, digest, load_yaml, sha16_bytes
 
 SRC_ROOT = SOURCES_ROOT
 INBOX = 'platform.inbox'

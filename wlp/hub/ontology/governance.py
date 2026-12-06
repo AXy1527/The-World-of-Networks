@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from . import identity
+from wlp.hub.ontology import identity
 
 RELATIONS = {'concept_anchor', 'node_concept', 'node_anchor', 'firm_identity'}
 DECISIONS = {'confirmed', 'rejected'}
@@ -47,7 +47,7 @@ def apply_group(con, relation: str, from_id: str) -> None:
 
 def rebuild(con):
     """全量重建（导入时用）：重算相似度并合入全部决定"""
-    from ..store import World, meta_get
+    from wlp.hub.store import World, meta_get
     W = World(con)
     return identity.build(con, W, meta_get(con, 'roadmap_bridge', {}))
 

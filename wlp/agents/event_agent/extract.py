@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from ..util import load_yaml
+from wlp.util import load_yaml
 
 PURPOSE = 'extract.v1'
 DIRECTIONS = {'supply_cut': 'S1', 'capacity_cut': 'S3', 'capacity_expand': 'S2', 'demand_up': 'D1', 'demand_down': 'D2',

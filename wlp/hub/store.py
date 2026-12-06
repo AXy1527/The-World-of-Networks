@@ -10,7 +10,7 @@ import sqlite3
 from collections import defaultdict
 from functools import cached_property
 
-from .util import DB_PATH, SEED_PATH, canon, sha16_bytes
+from wlp.util import DB_PATH, SEED_PATH, canon, sha16_bytes
 
 DDL = """
 -- ---------------- 内核：对象
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS roadmap_chain (no INTEGER PRIMARY KEY, name TEXT, boa
 CREATE TABLE IF NOT EXISTS chain_node (key TEXT PRIMARY KEY, chain_no INTEGER, idx INTEGER, name TEXT, short TEXT, category TEXT, share REAL, rating TEXT, firms TEXT, firm_list TEXT);
 CREATE TABLE IF NOT EXISTS project (id TEXT PRIMARY KEY, name TEXT, chain TEXT, city TEXT, nature TEXT, cat TEXT, gen TEXT, flagship INTEGER, node INTEGER, node_conf TEXT, milestones TEXT);
 CREATE TABLE IF NOT EXISTS action_type (key TEXT PRIMARY KEY, label TEXT, command TEXT, scope TEXT, deliverable TEXT, seq INTEGER);
--- ---------------- 产业事件本体（事件库分层：原库只读连接，新近事件进入本体；见 config/event_store.yaml 与 wlp/events.py）
+-- ---------------- 产业事件本体（事件库分层：原库只读连接，新近事件进入本体；见 config/event_store.yaml 与 wlp/hub/events.py）
 CREATE TABLE IF NOT EXISTS onto_event (id TEXT PRIMARY KEY, source_key TEXT, record_id TEXT, reason TEXT, entered_at TEXT, reported_at TEXT);
 CREATE TABLE IF NOT EXISTS inbox (id TEXT PRIMARY KEY, doc TEXT, at TEXT);           -- 平台新接入事件的原文（平台即其生产侧）
 CREATE TABLE IF NOT EXISTS source_access (at TEXT, source TEXT, op TEXT, records INTEGER);   -- 原库只读访问审计
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS signal (id TEXT PRIMARY KEY, doc TEXT, digest TEXT, c
 CREATE TABLE IF NOT EXISTS scenario (id TEXT PRIMARY KEY, signal_id TEXT, doc TEXT, digest TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS outcome (id TEXT PRIMARY KEY, scenario_id TEXT, origin TEXT, doc TEXT, digest TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS finding (id TEXT PRIMARY KEY, kind TEXT, doc TEXT);
--- 多主体推演（wlp/swarm/manager.py；参考 MiroFish 的模拟 / 任务 / 日志三类状态）
+-- 多主体推演（wlp/agents/swarm/manager.py；参考 MiroFish 的模拟 / 任务 / 日志三类状态）
 CREATE TABLE IF NOT EXISTS swarm_sim (id TEXT PRIMARY KEY, outcome_id TEXT, status TEXT, report_status TEXT, policy TEXT, doc TEXT, created_at TEXT, updated_at TEXT);
 CREATE TABLE IF NOT EXISTS swarm_task (id TEXT PRIMARY KEY, sim_id TEXT, kind TEXT, status TEXT, progress INTEGER, message TEXT, error TEXT, created_at TEXT, updated_at TEXT);
 CREATE TABLE IF NOT EXISTS swarm_log (sim_id TEXT, seq INTEGER, at TEXT, stage TEXT, action TEXT, details TEXT);

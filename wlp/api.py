@@ -46,16 +46,16 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import plan as PL
-from . import scenario as SC
-from .llm import LLMError
-from .ontology import governance
-from .reason import brief as BR
-from .reason import planner_agent as PA
-from .swarm.manager import SwarmManager
-from .platform import Platform, stop_of
-from .store import meta_get
-from .util import ROOT, load_yaml
+from wlp.hub import plan as PL
+from wlp.hub import scenario as SC
+from wlp.agents.llm import LLMError
+from wlp.hub.ontology import governance
+from wlp.agents import brief as BR
+from wlp.agents import planner as PA
+from wlp.agents.swarm.manager import SwarmManager
+from wlp.platform import Platform, stop_of
+from wlp.hub.store import meta_get
+from wlp.util import ROOT, load_yaml
 
 WEB = ROOT / 'web'
 

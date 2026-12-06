@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from .rules import SCENARIO_TYPES
+from wlp.hub.sim.rules import SCENARIO_TYPES
 
 
 @dataclass(frozen=True)

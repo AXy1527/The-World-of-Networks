@@ -16,11 +16,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ..sim import engine as E
-from ..sim import network as N
-from ..sim import net_of
-from ..sim.rules import SCENARIO_TYPES
-from .rules import ACTIONS, P
+from wlp.hub.sim import engine as E
+from wlp.hub.sim import network as N
+from wlp.hub.sim import net_of
+from wlp.hub.sim.rules import SCENARIO_TYPES
+from wlp.agents.swarm.rules import ACTIONS, P
 
 
 class World:

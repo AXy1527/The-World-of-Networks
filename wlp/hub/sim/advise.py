@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-from ..util import fixed
+from wlp.util import fixed
 
 f3 = lambda x: fixed(x, 3)
 

@@ -20,11 +20,11 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from ..util import digest
-from . import agents as AG
-from . import analysis as AN
-from . import env as EN
-from . import runner as RN
+from wlp.util import digest
+from wlp.agents.swarm import agents as AG
+from wlp.agents.swarm import analysis as AN
+from wlp.agents.swarm import env as EN
+from wlp.agents.swarm import runner as RN
 
 DDL = '''
 CREATE TABLE IF NOT EXISTS swarm_sim (id TEXT PRIMARY KEY, outcome_id TEXT, status TEXT, report_status TEXT, policy TEXT, doc TEXT, created_at TEXT, updated_at TEXT);
@@ -120,7 +120,7 @@ class SwarmManager:
         import hashlib
         from pathlib import Path
         here = Path(__file__).parent
-        from ..sim import engine_digest
+        from wlp.hub.sim import engine_digest
         return hashlib.sha256((engine_digest() + ''.join((here / f).read_text(encoding='utf-8') for f in ('rules.py', 'env.py', 'runner.py'))).encode()).hexdigest()[:16]
 
     def staleness(self, sim: dict) -> dict:

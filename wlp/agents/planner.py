@@ -1,7 +1,7 @@
 """planner_agent.py —— 推演：项目策划智能体（参照 industrial_agentic_rag_web/js/plan_agent.js 的工具调用思路重写）
 
 智能体负责「想方案」：读链图、达标缺口、事件冲击和原清单项目，提出 2—3 套替代方案；
-每套方案必须调用 evaluate_plan，由策划引擎（wlp/plan.py）算出逐年评级与达标概率——数值全部来自引擎，不由模型给出。
+每套方案必须调用 evaluate_plan，由策划引擎（wlp/hub/plan.py）算出逐年评级与达标概率——数值全部来自引擎，不由模型给出。
 最后输出比较与推荐，引用的数字只能来自工具结果（对数字做核对，不一致的标出）。
 
 工具：
@@ -55,7 +55,7 @@ def run(platform, client, chain_no: int, shock_outcome: str | None = None, brief
 
     def tool(name, a):
         if name == 'get_chain':
-            from .. import plan as PL
+            from wlp.hub import plan as PL
             doc = P.chain_doc(chain_no)
             sf = PL.shortfall(doc)
             return dict(name=ch['name'], rating=ch['rating'], target_2030=ch['target'], score=round(PL.chain_score(doc), 3), thresholds='一般≥1.85 较强≥2.65 领先≥3.45，有缺位节点不评领先',
@@ -81,7 +81,7 @@ def run(platform, client, chain_no: int, shock_outcome: str | None = None, brief
     user = f'产业链：{ch["name"]}（编号 {chain_no}）。' + (f'已叠加事件冲击（结论 {shock_outcome}），请在冲击下策划。' if shock_outcome else '') + (f'\n用户要求：{brief}' if brief else '')
     out = client.tools_loop(PURPOSE, [dict(role='system', content=SYSTEM), dict(role='user', content=user)], TOOLS, tool, max_steps=12, on_event=on_event)
     try:
-        from ..llm import parse_json
+        from wlp.agents.llm import parse_json
         final = parse_json(out['content'])
     except Exception:  # noqa: BLE001
         final = dict(summary=out['content'][:800], plans=[], recommend=None, risks=[])

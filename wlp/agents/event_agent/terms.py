@@ -12,7 +12,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 
-from ..util import load_yaml
+from wlp.util import load_yaml
 
 GENERIC_TERMS = frozenset({
     '解决方案', '软件产品', '软件平台', '服务平台', '系统平台', '综合服务', '技术服务', '平台', '系统', '设备', '装备', '器件', '模组', '组件',

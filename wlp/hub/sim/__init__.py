@@ -5,9 +5,9 @@ import hashlib
 from functools import lru_cache
 from pathlib import Path
 
-from ..util import round_tree
-from . import advise as _adv
-from . import engine, network
+from wlp.util import round_tree
+from wlp.hub.sim import advise as _adv
+from wlp.hub.sim import engine, network
 
 ENGINE_ID = 'wlp.sim/0.1'
 

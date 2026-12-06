@@ -1,6 +1,6 @@
 """platform.py —— 平台服务：把内核与三类外围应用串起来
 
-  events (EventLibrary)             产业事件库：原库只读连接（历史事件留原库）+ 新近事件进入本体（见 wlp/events.py）
+  events (EventLibrary)             产业事件库：原库只读连接（历史事件留原库）+ 新近事件进入本体（见 wlp/hub/events.py）
   ingest_article / ingest_cluster   感知：平台新接入资讯或事件簇 → 进入本体的事件（信号）
   process                           本体事件 → 情景 → （就绪则）推演
   plan_chain / plan_evaluate        项目策划：链 + 项目组合（可叠加事件冲击）→ 逐年链位势与达标概率
@@ -17,16 +17,16 @@ import threading
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
-from . import plan as PL
-from . import scenario as SC
-from . import sim
-from .events import EventLibrary
-from .llm import Client, LLMError
-from .reason import extract as EX
-from .sense import signal as SG
-from .sense.linker import Linker
-from .store import World, connect, meta_get
-from .util import digest
+from wlp.hub import plan as PL
+from wlp.hub import scenario as SC
+from wlp.hub import sim
+from wlp.hub.events import EventLibrary
+from wlp.agents.llm import Client, LLMError
+from wlp.agents.event_agent import extract as EX
+from wlp.agents.event_agent import perceive as SG
+from wlp.agents.event_agent.linker import Linker
+from wlp.hub.store import World, connect, meta_get
+from wlp.util import digest
 
 AT = '2026-12-01T10:00:00+08:00'
 STOPS = [('本体：不可推演', lambda sc, s: sc['mapping']['simulable'] == 'no'),

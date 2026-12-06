@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-from .util import CONFIG, load_yaml
+from wlp.util import CONFIG, load_yaml
 
 
 def _env_file() -> dict:
