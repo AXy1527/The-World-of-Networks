@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>世界架构调整方案：数据底座 · 本体中枢 · 群体智能编排层</title>
+<style>
+:root{
+  --ink:#16232f; --ink2:#3b4d5e; --muted:#718293; --line:#dde5ec; --bg:#f4f7f9; --paper:#ffffff;
+  --sense:#2f7a86; --sense-bg:#eaf4f4; --sim:#b4772a; --sim-bg:#fbf3e6; --onto:#6a43b0; --onto-bg:#f2ecfb;
+  --plan:#2f7358; --plan-bg:#eaf5ef; --red:#b3453b; --red-bg:#fbecea;
+  --display:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;
+  --body:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.85;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px 80px;display:grid;grid-template-columns:210px minmax(0,1fr);gap:36px}
+/* 封面 */
+.cover{grid-column:1/-1;background:linear-gradient(135deg,#122736 0%,#1d4550 55%,#2f7a86 100%);color:#fff;border-radius:0 0 22px 22px;padding:52px 60px 44px;position:relative;overflow:hidden}
+.cover:after{content:"";position:absolute;right:-90px;top:-120px;width:420px;height:420px;border:1px solid rgba(255,255,255,.13);border-radius:50%;box-shadow:0 0 0 60px rgba(255,255,255,.035),0 0 0 130px rgba(255,255,255,.025)}
+.cover .kicker{font-size:12px;letter-spacing:.24em;color:#9fd3d6;text-transform:uppercase;margin-bottom:14px}
+.cover h1{font-family:var(--display);font-size:38px;line-height:1.3;margin:0 0 12px;font-weight:700;letter-spacing:.01em}
+.cover p{margin:0;color:#c7dbe0;font-size:15px;max-width:760px}
+.cover .meta{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap}
+.cover .meta span{font-size:12px;padding:5px 11px;border:1px solid rgba(255,255,255,.28);border-radius:20px;color:#e5f1f3}
+/* 目录 */
+nav{position:sticky;top:24px;align-self:start;font-size:13px;padding-top:34px}
+nav .t{font-size:11px;letter-spacing:.18em;color:var(--muted);margin-bottom:12px}
+nav a{display:block;color:var(--ink2);text-decoration:none;padding:5px 0 5px 12px;border-left:2px solid var(--line);line-height:1.5}
+nav a:hover{color:var(--sense);border-left-color:var(--sense)}
+main{padding-top:34px;min-width:0}
+section{margin-bottom:52px;scroll-margin-top:20px}
+h2{font-family:var(--display);font-size:26px;margin:0 0 18px;padding-bottom:12px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:12px}
+h2 .no{font-family:var(--mono);font-size:13px;color:var(--sense);letter-spacing:.08em}
+h3{font-size:18px;margin:30px 0 10px;font-weight:700}
+h4{font-size:15px;margin:20px 0 8px;color:var(--ink2)}
+p{margin:10px 0}
+ul,ol{margin:10px 0;padding-left:22px}
+li{margin:5px 0}
+b,strong{font-weight:700}
+code{font-family:var(--mono);font-size:12.5px;background:#eef2f5;padding:1px 5px;border-radius:4px;color:#254a58}
+a{color:var(--sense)}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:22px 26px;margin:16px 0;box-shadow:0 1px 2px rgba(20,40,60,.03)}
+.lead{font-size:16.5px;line-height:1.9}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px;background:var(--paper)}
+th,td{border:1px solid var(--line);padding:8px 11px;text-align:left;vertical-align:top;line-height:1.65}
+th{background:#eef3f6;font-weight:700;color:var(--ink2);font-size:12.5px}
+tbody tr:nth-child(even){background:#fbfcfd}
+td.num{font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+.small{font-size:12.5px;color:var(--muted)}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;font-weight:700;line-height:1.7;white-space:nowrap}
+.t-sense{background:var(--sense-bg);color:var(--sense)}
+.t-sim{background:var(--sim-bg);color:var(--sim)}
+.t-onto{background:var(--onto-bg);color:var(--onto)}
+.t-plan{background:var(--plan-bg);color:var(--plan)}
+.t-red{background:var(--red-bg);color:var(--red)}
+.t-gray{background:#eef2f5;color:var(--ink2)}
+.callout{border-left:4px solid var(--sense);background:var(--sense-bg);padding:13px 18px;border-radius:0 10px 10px 0;margin:16px 0;font-size:14px}
+.callout.warn{border-left-color:var(--sim);background:var(--sim-bg)}
+.callout.risk{border-left-color:var(--red);background:var(--red-bg)}
+.callout .ct{font-weight:700;margin-bottom:4px}
+.kpi{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi .v{font-family:var(--display);font-size:26px;font-weight:700;line-height:1.3}
+.kpi .k{font-size:12px;color:var(--muted)}
+.kpi .d{font-size:12px;color:var(--ink2);margin-top:4px}
+figure{margin:20px 0;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px 18px 12px;overflow:hidden}
+figure svg{display:block;width:100%;height:auto}
+figcaption{font-size:12.5px;color:var(--muted);margin-top:8px;text-align:center}
+.steps{counter-reset:st;list-style:none;padding:0;margin:16px 0}
+.steps>li{counter-increment:st;position:relative;padding:12px 16px 12px 52px;background:var(--paper);border:1px solid var(--line);border-radius:10px;margin-bottom:9px}
+.steps>li:before{content:counter(st);position:absolute;left:14px;top:12px;width:24px;height:24px;border-radius:50%;background:var(--sense);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.steps>li b{color:var(--ink)}
+pre{background:#14222e;color:#dce8ee;border-radius:10px;padding:14px 18px;overflow:auto;font-family:var(--mono);font-size:12px;line-height:1.7}
+pre .c{color:#7fa4ad}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:6px 14px;font-size:13.5px}
+.kv>span:nth-child(odd){color:var(--muted)}
+.footer{border-top:1px solid var(--line);padding-top:18px;margin-top:40px;color:var(--muted);font-size:12.5px}
+@media(max-width:900px){.wrap{grid-template-columns:1fr}nav{display:none}.grid2,.grid3,.grid4{grid-template-columns:1fr}.cover{padding:36px 26px}.cover h1{font-size:28px}}
+</style>
+</head><body>
+<div class="wrap">
+<header class="cover">
+  <div class="kicker">网链世界平台 · 架构调整方案</div>
+  <h1>数据底座 · 本体中枢 · 群体智能编排层</h1>
+  <p>按三层重新划分感知与推演：哪些信息进入本体中枢，哪些留在产业事件智能体里，事件与情景如何在本体里建模，以及现有代码需要做哪些调整。</p>
+  <div class="meta"><span>v0.1 方案稿 · 待确认</span><span>2026-12-06</span><span>基准：网链世界模型设计-1127</span><span>对照代码：wanglian_platform @ b3341d1</span></div>
+</header>
+
+<nav>
+  <div class="t">目录</div>
+  <a href="#s0">0 结论</a>
+  <a href="#s1">1 三层各管什么</a>
+  <a href="#s2">2 进入中枢的判据</a>
+  <a href="#s3">3 事件与情景在本体里建模</a>
+  <a href="#s4">4 产业事件智能体</a>
+  <a href="#s5">5 群体智能编排层</a>
+  <a href="#s6">6 现有资产归位</a>
+  <a href="#s7">7 需要做的调整</a>
+  <a href="#s8">8 分阶段实施</a>
+  <a href="#s9">9 待你确认</a>
+</nav>
+
+<main>
+<section id="s0">
+  <h2><span class="no">00</span>结论</h2>
+  <p class="lead">现在的平台把三层的东西混在一起：一个 <code>world.db</code> 里既有源数据审计、本体对象，也有大模型缓存和任务日志；感知逻辑分散在 <code>sense/</code>、<code>reason/extract</code>、<code>events.py</code> 三处；推演有影响推演、多主体推演、项目策划三套各自的流程。调整的核心是三句话：</p>
+  <div class="grid3">
+    <div class="kpi"><div class="k">① 中枢只放「世界状态」</div><div class="v" style="font-size:19px">会被复用、要治理、要追溯</div><div class="d">对象、关系、函数、行动，加上已准入的事件、情景和推演结果。别的智能体要用、要引用的才进来。</div></div>
+    <div class="kpi"><div class="k">② 过程留在智能体里</div><div class="v" style="font-size:19px">可重算、私有、过程性</div><div class="d">抽取草稿、候选打分、词表、提示词、人设、记忆、模型缓存都留在智能体，不进中枢。</div></div>
+    <div class="kpi"><div class="k">③ 智能体只经中枢协作</div><div class="v" style="font-size:19px">中枢即黑板</div><div class="d">事件智能体写入事件提案，推演智能体读情景、写结果，主体智能体读世界、提交行动。智能体之间不直接传数据。</div></div>
+  </div>
+  <div class="callout warn"><div class="ct">需要修订的一条原则</div>1127 设计和现有 Schema 写的是「事件进内核，情景不进」。按你的意见，<b>事件和情景都在本体中枢建模</b>。为了不让假设污染事实，中枢分两个区：<b>事实区</b>（对象、关系、已确认事件，F/C/I）和<b>假设区</b>（情景、推演结果、方案，H）。假设区的对象可以引用事实区，但不能修改事实区；只有事件准入、治理确认这两条路能改变事实区。</div>
+</section>
+
+<section id="s1">
+  <h2><span class="no">01</span>三层各管什么</h2>
+  <figure>
+  <svg viewBox="0 0 1000 560" font-family="PingFang SC, sans-serif">
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#8193a3"/></marker></defs>
+    <!-- 编排层 -->
+    <rect x="20" y="16" width="960" height="150" rx="16" fill="#fbf3e6" stroke="#e7cfa5"/>
+    <text x="40" y="44" font-size="15" font-weight="700" fill="#8a5a1d">群体智能编排层</text>
+    <text x="40" y="64" font-size="12" fill="#8a6b45">任务 · 工作流 · 智能体记忆 · 模型调用 · 日志</text>
+    <g font-size="12.5">
+      <rect x="40" y="80" width="170" height="68" rx="10" fill="#fff" stroke="#2f7a86" stroke-width="1.6"/><text x="125" y="106" text-anchor="middle" font-weight="700" fill="#2f7a86">产业事件智能体</text><text x="125" y="126" text-anchor="middle" fill="#555" font-size="11.5">扫描 · 抽取 · 挂接 · 研判</text>
+      <rect x="226" y="80" width="170" height="68" rx="10" fill="#fff" stroke="#b4772a" stroke-width="1.6"/><text x="311" y="106" text-anchor="middle" font-weight="700" fill="#b4772a">推演智能体</text><text x="311" y="126" text-anchor="middle" fill="#555" font-size="11.5">情景 → 传导 → 应对</text>
+      <rect x="412" y="80" width="170" height="68" rx="10" fill="#fff" stroke="#5546a6" stroke-width="1.6"/><text x="497" y="106" text-anchor="middle" font-weight="700" fill="#5546a6">主体智能体群</text><text x="497" y="126" text-anchor="middle" fill="#555" font-size="11.5">企业 · 政府 逐期决策</text>
+      <rect x="598" y="80" width="170" height="68" rx="10" fill="#fff" stroke="#2f7358" stroke-width="1.6"/><text x="683" y="106" text-anchor="middle" font-weight="700" fill="#2f7358">策划智能体</text><text x="683" y="126" text-anchor="middle" fill="#555" font-size="11.5">方案提出与评估</text>
+      <rect x="784" y="80" width="176" height="68" rx="10" fill="#fff" stroke="#6a43b0" stroke-width="1.6"/><text x="872" y="106" text-anchor="middle" font-weight="700" fill="#6a43b0">报告 / 解读智能体</text><text x="872" y="126" text-anchor="middle" fill="#555" font-size="11.5">只引事实编号</text>
+    </g>
+    <!-- 中枢 -->
+    <rect x="20" y="200" width="960" height="210" rx="16" fill="#f2ecfb" stroke="#d3c3ef"/>
+    <text x="40" y="228" font-size="15" font-weight="700" fill="#5a3a9a">本体中枢</text>
+    <text x="40" y="248" font-size="12" fill="#6d5a90">对象 · 关系 · 函数 · 行动 · 治理 —— 智能体协作的黑板</text>
+    <rect x="40" y="262" width="560" height="132" rx="12" fill="#fff" stroke="#c9b6ea"/>
+    <text x="56" y="284" font-size="13" font-weight="700" fill="#5a3a9a">事实区（F / C / I）</text>
+    <g font-size="12" fill="#333">
+      <text x="56" y="308">世界对象：产业节点 5190 · 产品概念 224 · 企业 6831 · 路线图链 104 · 链内节点 1756 · 项目 1006 · 地区</text>
+      <text x="56" y="330">关系：依赖 370 · 挂接 · 身份对照 1412（治理对象）· 项目靶点 · 事件涉及</text>
+      <text x="56" y="352"><tspan font-weight="700" fill="#2f7a86">事件</tspan>：已准入的产业事件（类型 · 主体 · 客体 · 时间 · 证据引用 · 复核状态）</text>
+      <text x="56" y="374">模型层：事件类型 24 · 情景小类 12 · 参数定义 · 行动目录 · 函数登记</text>
+    </g>
+    <rect x="616" y="262" width="344" height="132" rx="12" fill="#fff" stroke="#e2c592" stroke-dasharray="5 3"/>
+    <text x="632" y="284" font-size="13" font-weight="700" fill="#8a5a1d">假设区（H）</text>
+    <g font-size="12" fill="#333">
+      <text x="632" y="308"><tspan font-weight="700" fill="#b4772a">情景</tspan>：由事件派生或人工设定</text>
+      <text x="632" y="330">推演结果：影响推演 · 多主体推演</text>
+      <text x="632" y="352">方案：项目组合 + 可叠加的冲击</text>
+      <text x="632" y="374" fill="#8a6b45">可引用事实区，不能修改事实区</text>
+    </g>
+    <!-- 底座 -->
+    <rect x="20" y="444" width="960" height="100" rx="16" fill="#eaf4f4" stroke="#b9dadc"/>
+    <text x="40" y="472" font-size="15" font-weight="700" fill="#1f5d66">数据底座</text>
+    <text x="40" y="492" font-size="12" fill="#3f6f75">只读连接 · 不搬不改 · 每次访问留审计</text>
+    <g font-size="12" fill="#244">
+      <text x="300" y="474">资讯原库 100 · 事件簇库 · 人工接入收件箱</text>
+      <text x="300" y="496">平台本体 xlsx · 链见 / 路线图 / 桥接 JSON</text>
+      <text x="300" y="518">数据源登记与摘要 · 访问审计</text>
+      <text x="640" y="474">→ 本体构建（import）投射成事实区对象</text>
+      <text x="640" y="496">→ 事件智能体扫描原库，提出事件</text>
+      <text x="640" y="518">→ 证据始终留在原库，中枢只存引用</text>
+    </g>
+    <!-- arrows -->
+    <path d="M125,150 L125,198" stroke="#2f7a86" stroke-width="1.8" marker-end="url(#ar)"/><text x="132" y="182" font-size="11" fill="#2f7a86">事件提案</text>
+    <path d="M311,198 L311,150" stroke="#b4772a" stroke-width="1.8" marker-end="url(#ar)"/><path d="M335,150 L335,198" stroke="#b4772a" stroke-width="1.8" marker-end="url(#ar)"/><text x="342" y="182" font-size="11" fill="#b4772a">读情景 · 写结果</text>
+    <path d="M497,198 L497,150" stroke="#5546a6" stroke-width="1.8" marker-end="url(#ar)"/><text x="504" y="182" font-size="11" fill="#5546a6">读世界 · 提交行动</text>
+    <path d="M683,198 L683,150" stroke="#2f7358" stroke-width="1.8" marker-end="url(#ar)"/><text x="690" y="182" font-size="11" fill="#2f7358">读链图 · 存方案</text>
+    <path d="M872,198 L872,150" stroke="#6a43b0" stroke-width="1.8" marker-end="url(#ar)"/><text x="879" y="182" font-size="11" fill="#6a43b0">只读</text>
+    <path d="M200,442 L200,412" stroke="#1f5d66" stroke-width="1.8" marker-end="url(#ar)"/>
+    <path d="M60,442 C20,300 40,180 60,150" fill="none" stroke="#2f7a86" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ar)"/><text x="26" y="300" font-size="11" fill="#2f7a86" transform="rotate(-90 26 300)">扫描原库</text>
+  </svg>
+  <figcaption>图 1　三层结构。实线是写入/读取中枢，虚线是事件智能体直接扫描底座原库。智能体之间不直接连线。</figcaption>
+  </figure>
+  <table>
+    <thead><tr><th style="width:120px">层</th><th>放什么</th><th>不放什么</th><th style="width:220px">对外接口</th></tr></thead>
+    <tbody>
+      <tr><td><span class="tag t-sense">数据底座</span></td><td>原始资料：资讯原库、事件簇库、人工接入的原文、平台本体表、链见与路线图数据；数据源登记（路径、摘要、行数）；访问审计</td><td>任何加工后的判断（类型、锚点、情景）</td><td>连接器只读：<code>records()</code> · <code>get(id)</code> · <code>digest()</code></td></tr>
+      <tr><td><span class="tag t-onto">本体中枢</span></td><td>事实区：世界对象、关系、已准入事件、身份对照与治理决定；模型层：事件类型、情景小类、参数定义、行动目录、函数登记；假设区：情景、推演结果、方案</td><td>过程中间态、提示词、模型缓存、任务进度、智能体人设与记忆</td><td>对象查询、函数调用（传导、链位势、降档…）、行动提交、准入与治理</td></tr>
+      <tr><td><span class="tag t-sim">编排层</span></td><td>各智能体及其工作记忆；任务、工作流、进度、日志；模型调用与缓存</td><td>世界事实（只能从中枢读）</td><td>任务创建/进度/日志；智能体对话（访谈、追问）</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="s2">
+  <h2><span class="no">02</span>哪些信息进入中枢</h2>
+  <p>判据只有一条：<b>这条信息是不是「世界状态」</b>。用四个问题判断，任意一个回答「是」就进中枢；全部「否」就留在产生它的智能体里。</p>
+  <ol class="steps">
+    <li><b>别的智能体要用吗？</b>事件会被推演、策划、报告引用 → 进；抽取时的候选打分只有事件智能体自己用 → 不进。</li>
+    <li><b>需要治理吗？</b>概念与产业节点的对照要人确认、能撤销 → 进；资讯语域词是感知内部的调参 → 不进。</li>
+    <li><b>结论要追溯到它吗？</b>推演结果引用了哪个事件、哪版对照、哪组参数 → 这些都要在中枢有稳定身份。</li>
+    <li><b>丢了能否重算？</b>能从中枢 + 底座重算出来的（信号打分、事实清单、人设）→ 不进；不能重算的人工判断（复核、治理决定、手工补的参数）→ 进。</li>
+  </ol>
+  <table>
+    <thead><tr><th>信息</th><th style="width:110px">归属</th><th>理由</th></tr></thead>
+    <tbody>
+      <tr><td>资讯原文、事件簇原始记录</td><td><span class="tag t-sense">底座</span></td><td>证据本体，只读；中枢只存引用（源 + 记录号 + 摘要）</td></tr>
+      <tr><td>已准入的产业事件（类型、主体、客体、发生时间、证据引用、复核状态）</td><td><span class="tag t-onto">中枢·事实</span></td><td>推演、策划、报告都要引用；复核是人工判断</td></tr>
+      <tr><td>事件涉及哪些对象（<code>concerns</code>：产业节点、企业、产品概念）</td><td><span class="tag t-onto">中枢·事实</span></td><td>是对象之间的关系；带 via（怎么识别的）和置信度</td></tr>
+      <tr><td>识别过程：候选节点打分、匹配词、未命中的原因</td><td><span class="tag t-sense">事件智能体</span></td><td>可重算；只在复核时展示</td></tr>
+      <tr><td>大模型抽取草稿（原文引用、抽出的参数）</td><td><span class="tag t-sense">事件智能体</span></td><td>采纳的参数写进情景并标来源；草稿本身留在智能体</td></tr>
+      <tr><td>监测范围（关注的 114 个 L3）、资讯语域词、事件类型同义词表</td><td><span class="tag t-sense">事件智能体</span></td><td>感知的工作配置，改它不改变世界</td></tr>
+      <tr><td>事件类型 24 类、情景小类 12 个、事件 → 情景的映射规则、参数定义</td><td><span class="tag t-onto">中枢·模型层</span></td><td>这是事件与情景的建模本身；推演、主体、报告都按它理解事件</td></tr>
+      <tr><td>情景实例（小类、锚点、强度、持续期、参数来源）</td><td><span class="tag t-onto">中枢·假设</span></td><td>推演的输入，要被结果引用；标 H</td></tr>
+      <tr><td>推演结果（影响推演、多主体推演的摘要与逐期序列）</td><td><span class="tag t-onto">中枢·假设</span></td><td>要被策划叠加、被报告引用、被过期判定</td></tr>
+      <tr><td>多主体推演的逐期动作日志、主体人设、对话记录</td><td><span class="tag t-sim">编排层</span></td><td>过程记录；结果摘要已进假设区</td></tr>
+      <tr><td>监测发现与预警</td><td><span class="tag t-sense">事件智能体</span></td><td>由事件和信号算出，可重算；若要人工确认后发布，再把「已发布预警」进中枢（见 §9 问题 3）</td></tr>
+      <tr><td>项目方案（项目组合、叠加的冲击）</td><td><span class="tag t-onto">中枢·假设</span></td><td>用户保存的方案要能被再次评估、引用</td></tr>
+      <tr><td>模型调用记录与缓存、任务进度</td><td><span class="tag t-sim">编排层</span></td><td>运行开销与审计，不是世界状态</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="s3">
+  <h2><span class="no">03</span>事件与情景在本体里建模</h2>
+  <p>现在事件本体（<code>industry_event_ontology.yaml</code>）和世界 Schema（<code>world_schema.yaml</code>）是两份独立文件，情景只是外围契约。调整后两者合并进中枢的<b>模型层</b>，事件与情景都成为一等对象类型。</p>
+  <figure>
+  <svg viewBox="0 0 1000 300" font-family="PingFang SC, sans-serif">
+    <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#6d5a90"/></marker></defs>
+    <rect x="10" y="10" width="610" height="280" rx="14" fill="#f7f4fc" stroke="#d3c3ef"/><text x="26" y="34" font-size="13" font-weight="700" fill="#5a3a9a">事实区</text>
+    <rect x="640" y="10" width="350" height="280" rx="14" fill="#fdf8ef" stroke="#e2c592" stroke-dasharray="5 3"/><text x="656" y="34" font-size="13" font-weight="700" fill="#8a5a1d">假设区</text>
+    <g font-size="12.5">
+      <rect x="30" y="60" width="150" height="54" rx="10" fill="#fff" stroke="#2f7a86" stroke-width="1.8"/><text x="105" y="83" text-anchor="middle" font-weight="700" fill="#2f7a86">Event 产业事件</text><text x="105" y="102" text-anchor="middle" font-size="11" fill="#666">类型·时间·证据·复核</text>
+      <rect x="30" y="200" width="150" height="54" rx="10" fill="#fff" stroke="#6a43b0"/><text x="105" y="223" text-anchor="middle" font-weight="700" fill="#6a43b0">EventType 事件类型</text><text x="105" y="242" text-anchor="middle" font-size="11" fill="#666">24 类 · 6 家族</text>
+      <rect x="250" y="60" width="150" height="54" rx="10" fill="#fff" stroke="#888"/><text x="325" y="83" text-anchor="middle" font-weight="700">企业 / 产业节点</text><text x="325" y="102" text-anchor="middle" font-size="11" fill="#666">事件的主体与客体</text>
+      <rect x="440" y="60" width="160" height="54" rx="10" fill="#fff" stroke="#888"/><text x="520" y="83" text-anchor="middle" font-weight="700">ProductConcept</text><text x="520" y="102" text-anchor="middle" font-size="11" fill="#666">产品概念（依赖图）</text>
+      <rect x="250" y="200" width="150" height="54" rx="10" fill="#fff" stroke="#6a43b0"/><text x="325" y="223" text-anchor="middle" font-weight="700" fill="#6a43b0">ScenarioType 情景小类</text><text x="325" y="242" text-anchor="middle" font-size="11" fill="#666">12 个 · 引擎 · 必需参数</text>
+      <rect x="440" y="200" width="160" height="54" rx="10" fill="#fff" stroke="#6a43b0"/><text x="520" y="223" text-anchor="middle" font-weight="700" fill="#6a43b0">ActionType 行动类型</text><text x="520" y="242" text-anchor="middle" font-size="11" fill="#666">效果函数 · 时滞参数</text>
+      <rect x="660" y="60" width="150" height="54" rx="10" fill="#fff" stroke="#b4772a" stroke-width="1.8"/><text x="735" y="83" text-anchor="middle" font-weight="700" fill="#b4772a">Scenario 情景</text><text x="735" y="102" text-anchor="middle" font-size="11" fill="#666">锚点·强度·持续期·来源</text>
+      <rect x="830" y="60" width="150" height="54" rx="10" fill="#fff" stroke="#b4772a"/><text x="905" y="83" text-anchor="middle" font-weight="700" fill="#b4772a">SimRun 推演结果</text><text x="905" y="102" text-anchor="middle" font-size="11" fill="#666">影响 / 多主体</text>
+      <rect x="745" y="200" width="150" height="54" rx="10" fill="#fff" stroke="#2f7358"/><text x="820" y="223" text-anchor="middle" font-weight="700" fill="#2f7358">Plan 方案</text><text x="820" y="242" text-anchor="middle" font-size="11" fill="#666">项目组合 + 冲击</text>
+    </g>
+    <g font-size="11" fill="#6d5a90">
+      <path d="M105,198 L105,116" stroke="#6d5a90" marker-end="url(#a2)"/><text x="110" y="160">is_a</text>
+      <path d="M182,87 L248,87" stroke="#6d5a90" marker-end="url(#a2)"/><text x="190" y="80">concerns</text>
+      <path d="M182,227 L248,227" stroke="#6d5a90" marker-end="url(#a2)"/><text x="188" y="262">maps_to（规则）</text>
+      <path d="M180,70 C400,20 560,20 658,74" fill="none" stroke="#b4772a" marker-end="url(#a2)"/><text x="380" y="34" fill="#b4772a">derived_from（情景 ← 事件）</text>
+      <path d="M660,100 C640,130 620,110 602,100" fill="none" stroke="#b4772a" marker-end="url(#a2)"/><text x="560" y="128" fill="#b4772a">acts_on</text>
+      <path d="M660,110 C560,170 460,200 402,218" fill="none" stroke="#b4772a" marker-end="url(#a2)"/><text x="520" y="168" fill="#b4772a">is_a</text>
+      <path d="M812,87 L828,87" stroke="#b4772a" marker-end="url(#a2)"/><text x="790" y="54" fill="#b4772a">evaluates</text>
+      <path d="M905,116 C905,160 880,180 860,198" fill="none" stroke="#2f7358" marker-end="url(#a2)"/><text x="912" y="160" fill="#2f7358">overlaid_on</text>
+      <path d="M905,116 C850,190 700,250 602,240" fill="none" stroke="#5546a6" stroke-dasharray="4 3" marker-end="url(#a2)"/><text x="690" y="276" fill="#5546a6">took_action（主体在推演中采取的行动）</text>
+    </g>
+  </svg>
+  <figcaption>图 2　事件与情景在中枢里的建模。事实区的事件经映射规则派生出假设区的情景；推演结果和方案都只引用，不回写事实区。</figcaption>
+  </figure>
+  <h3>新增 / 调整的对象类型</h3>
+  <table>
+    <thead><tr><th style="width:140px">对象</th><th style="width:70px">分区</th><th>关键属性</th><th>现在在哪</th></tr></thead>
+    <tbody>
+      <tr><td><b>EventType</b> 事件类型</td><td>模型</td><td>规范名 · 家族 · 可推演性（yes / conditional / no）· 默认情景小类 · 方向词 · 锚点角色 · 必需参数 · 不可推演原因</td><td><code>industry_event_ontology.yaml#types</code>（并入）</td></tr>
+      <tr><td><b>ScenarioType</b> 情景小类</td><td>模型</td><td>代码（S1…P1）· 引擎 · 可计算性 · 缺的算子</td><td>同上 <code>#subtypes</code>（并入）</td></tr>
+      <tr><td><b>ParamDef</b> 参数定义</td><td>模型</td><td>强度、持续期的含义、抽取式样、默认值与知识状态</td><td>同上 <code>#params</code>；以及 <code>sim/rules.py</code>、<code>swarm/rules.py</code> 中的 H 参数（统一登记）</td></tr>
+      <tr><td><b>Event</b> 产业事件</td><td>事实</td><td>类型 · 标题 · 主体 · 客体 · 发生/报道时间 · 证据引用（源 + 记录号 + 摘要）· 准入原因 · 复核状态</td><td><code>onto_event</code> 只有成员关系；类型与主客体在 <code>signal.doc</code> 里 → 要提升为对象属性</td></tr>
+      <tr><td><b>Scenario</b> 情景</td><td>假设</td><td>小类 · 锚点概念 · 强度 · 持续期 · 每个参数的来源（原文 / 模型 / 人工 / 默认）· 就绪状态 · 来源事件</td><td><code>scenario</code> 表（已基本具备，改为本体对象并加关系）</td></tr>
+      <tr><td><b>SimRun</b> 推演结果</td><td>假设</td><td>类别（影响 / 多主体）· 引用的情景、世界版本、对照版本、参数版本 · 结果摘要 · 过期判定</td><td><code>outcome</code> 表 + <code>swarm_sim.summary</code>（两者统一）</td></tr>
+      <tr><td><b>Plan</b> 方案</td><td>假设</td><td>链 · 项目组合 · 叠加的推演结果 · 评估结果</td><td><code>plan_record</code></td></tr>
+    </tbody>
+  </table>
+  <h3>函数：事件 → 情景也是中枢的函数</h3>
+  <p>「一个事件能不能推演、推成什么」现在写在 <code>scenario.py</code> 里。调整后它登记为中枢函数 <code>event_to_scenario</code>，输入是事件对象和映射规则，输出情景草稿；同一个函数被事件智能体（自动派生）和用户（手动补参数）共用。和传导、链位势、降档一样，函数只登记在中枢，实现可以在代码里，但<b>规则和参数</b>以中枢为准。</p>
+  <div class="callout"><div class="ct">现有 Schema 的一个过时问题</div><code>world_schema.yaml#functions</code> 的 9 个函数还指向旧项目代码（<code>industrial_agentic_rag_web/js/…</code>、<code>world_bridge/…</code>），平台运行时其实用的是自己的 <code>wlp/sim/engine.py</code>、<code>wlp/scenario.py</code> 等。这次一并改为平台实现路径，并补上多主体推演的函数（主体行动效果、逐期传导）。</div>
+</section>
+
+<section id="s4">
+  <h2><span class="no">04</span>产业事件智能体</h2>
+  <p>感知不再是几段分散的处理逻辑，而是编排层里的一个智能体：它<b>读底座、按中枢的模型理解事件、向中枢提交事件提案</b>，自己保留全部过程性信息。</p>
+  <ol class="steps">
+    <li><b>扫描</b>：按时间窗扫描底座原库（资讯库、事件簇库、收件箱），只读，访问留审计。</li>
+    <li><b>抽取与归类</b>：规则 + 大模型抽出类型、主体、客体、动作词、数字参数，必须附原文引用；类型按中枢的 EventType 归一。</li>
+    <li><b>挂接</b>：识别涉及的产业节点、企业、产品概念；候选与打分留在自己这里，只把最终的 <code>concerns</code> 关系提交。</li>
+    <li><b>准入提案</b>：按中枢的四种进入条件（时间窗内 · 被结论引用 · 人工接入 · 人工提升）提交；中枢做准入，不由智能体自己决定。</li>
+    <li><b>派生情景草稿</b>：调用中枢函数 <code>event_to_scenario</code>；可推演的写入假设区，不可推演的写明原因。</li>
+    <li><b>监测与预警</b>：基于中枢里的事件和对象，计算发现与预警；这些结论留在智能体（可重算）。</li>
+  </ol>
+  <div class="grid2">
+    <div class="card"><h4 style="margin-top:0">交给中枢的</h4><ul class="small" style="color:var(--ink)"><li>事件对象（类型、主客体、时间、证据引用、复核状态）</li><li>事件 → 对象的 <code>concerns</code> 关系（含识别方式与置信度）</li><li>情景草稿（经中枢函数派生）</li><li>准入请求（附理由）</li></ul></div>
+    <div class="card"><h4 style="margin-top:0">留在智能体里的</h4><ul class="small" style="color:var(--ink)"><li>监测范围（114 个 L3）、资讯语域词、类型同义词表</li><li>候选节点打分、匹配词、未识别原因</li><li>大模型抽取草稿、提示词、缓存</li><li>监测发现、预警规则与触发记录</li><li>扫描游标与去重状态</li></ul></div>
+  </div>
+  <p class="small">对应代码：<code>sense/linker.py · terms.py · signal.py</code>、<code>reason/extract.py</code>、<code>events.py</code> 的扫描部分、<code>platform.compute_findings</code> → 收拢为 <code>wlp/agents/event_agent/</code>。<code>events.py</code> 里的准入、退出、引用保护属于中枢，留在中枢。</p>
+</section>
+
+<section id="s5">
+  <h2><span class="no">05</span>群体智能编排层</h2>
+  <p>多主体推演已经有了 MiroFish 式的状态机、异步任务、增量日志。调整是把这套机制<b>从多主体推演里抽出来，变成所有智能体共用的编排层</b>，影响推演、项目策划、事件扫描都按同一种工作流运行。</p>
+  <table>
+    <thead><tr><th style="width:130px">智能体</th><th>读中枢</th><th>写中枢</th><th>自己的记忆</th><th style="width:150px">现在的代码</th></tr></thead>
+    <tbody>
+      <tr><td><b>产业事件</b></td><td>事件类型、对象、对照</td><td>事件提案、concerns、情景草稿</td><td>词表、打分、抽取草稿、预警</td><td><code>sense/ reason/extract events</code></td></tr>
+      <tr><td><b>推演</b></td><td>情景、依赖图、链与项目</td><td>影响推演结果</td><td>中间序列（可重算）</td><td><code>sim/ scenario platform</code></td></tr>
+      <tr><td><b>主体群</b></td><td>企业、挂接、行动目录、情景</td><td>多主体推演结果、采取的行动</td><td>人设、观察、决策理由、对话</td><td><code>swarm/env runner agents</code></td></tr>
+      <tr><td><b>策划</b></td><td>链图、项目、推演结果</td><td>方案</td><td>候选方案与评估过程</td><td><code>plan reason/planner_agent</code></td></tr>
+      <tr><td><b>报告 / 解读</b></td><td>结果、事件、方案</td><td>不写（只读）</td><td>大纲、章节、工具调用记录</td><td><code>reason/brief swarm/agents</code></td></tr>
+    </tbody>
+  </table>
+  <h3>编排层提供的公共能力</h3>
+  <div class="grid4">
+    <div class="kpi"><div class="k">任务</div><div class="d">异步任务、进度、状态机（现 <code>swarm_task</code> 泛化）</div></div>
+    <div class="kpi"><div class="k">工作流</div><div class="d">事件 → 情景 → 影响推演 → 多主体推演 → 策划 → 报告，可串可单跑</div></div>
+    <div class="kpi"><div class="k">记忆与日志</div><div class="d">每个智能体的工作记忆、增量日志（现 <code>swarm_log</code> 泛化）</div></div>
+    <div class="kpi"><div class="k">模型网关</div><div class="d">模型调用、缓存、审计、JSON 修复（现 <code>llm.py</code>）</div></div>
+  </div>
+  <h3>统一行动目录</h3>
+  <p>现在有两套行动：中枢里的链见 12 类产业行动（<code>action_type</code>），多主体推演里写死的 7 种主体动作（<code>swarm/rules.py</code>）。调整后统一登记在中枢的 ActionType，每类带执行主体、效果函数、时滞参数；主体智能体只能从中枢目录里选。</p>
+  <table>
+    <thead><tr><th>多主体动作（现）</th><th>对应中枢行动</th><th>执行主体</th></tr></thead>
+    <tbody>
+      <tr><td>切换供应商</td><td><code>supplier-substitute</code> 供应链替代对接</td><td>企业</td></tr>
+      <tr><td>保供协调</td><td><code>emergency-coordinate</code> 应急协同调度 / <code>supply-match</code> 上下游供需对接</td><td>政府</td></tr>
+      <tr><td>扶持政策</td><td><code>policy-execute</code> 政策实施</td><td>政府</td></tr>
+      <tr><td>补链招商</td><td><code>recruitment</code> 精准招商</td><td>政府</td></tr>
+      <tr><td>动用库存 · 扩产 · 上报</td><td>新增「企业经营行动」类（链见 12 类是政府侧产业行动，没有覆盖企业自身经营）</td><td>企业</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="s6">
+  <h2><span class="no">06</span>现有资产归位</h2>
+  <table>
+    <thead><tr><th>现有数据表 / 文件</th><th style="width:150px">调整后</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>industry_node concept dependency enterprise product roadmap_chain chain_node project</code></td><td><span class="tag t-onto">中枢·事实</span></td><td>不变</td></tr>
+      <tr><td><code>identity decision</code></td><td><span class="tag t-onto">中枢·治理</span></td><td>不变</td></tr>
+      <tr><td><code>action_type</code> + <code>swarm/rules.py#ACTIONS</code></td><td><span class="tag t-onto">中枢·模型</span></td><td>合并为统一行动目录</td></tr>
+      <tr><td><code>industry_event_ontology.yaml</code></td><td><span class="tag t-onto">中枢·模型</span></td><td>并入 <code>world_schema</code>，成为 EventType / ScenarioType / ParamDef</td></tr>
+      <tr><td><code>onto_event</code> + <code>signal</code>（事件部分）</td><td><span class="tag t-onto">中枢·事实</span></td><td>合成 Event 对象表；signal 的打分过程移给事件智能体</td></tr>
+      <tr><td><code>scenario</code></td><td><span class="tag t-onto">中枢·假设</span></td><td>加 derived_from / acts_on 关系</td></tr>
+      <tr><td><code>outcome</code> + <code>swarm_sim</code>（结果部分）</td><td><span class="tag t-onto">中枢·假设</span></td><td>统一为 SimRun</td></tr>
+      <tr><td><code>plan_record</code></td><td><span class="tag t-onto">中枢·假设</span></td><td>Plan 对象</td></tr>
+      <tr><td><code>finding</code>、<code>focus_l3 news_vocabulary event_types</code></td><td><span class="tag t-sense">事件智能体</span></td><td>感知的工作数据与配置</td></tr>
+      <tr><td><code>swarm_task swarm_log</code>、<code>swarm_sim</code>（env、逐期日志、对话）</td><td><span class="tag t-sim">编排层</span></td><td>泛化为通用任务与日志</td></tr>
+      <tr><td><code>llm_call</code></td><td><span class="tag t-sim">编排层</span></td><td>模型网关的缓存与审计</td></tr>
+      <tr><td><code>source source_access inbox</code>、<code>data/sources/</code></td><td><span class="tag t-sense">底座</span></td><td>数据源登记、访问审计、人工接入原文</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="s7">
+  <h2><span class="no">07</span>需要做的调整</h2>
+  <h3>感知侧</h3>
+  <ol>
+    <li><b>收拢成产业事件智能体</b>：<code>sense/</code>、<code>reason/extract</code>、<code>events.py</code> 扫描部分、<code>compute_findings</code> 合到 <code>wlp/agents/event_agent/</code>，用编排层的任务运行（现在 <code>run_corpus</code> 是同步一次跑完）。</li>
+    <li><b>拆开「信号」</b>：信号现在一份文档里同时装着事件属性、对象绑定和识别过程。事件属性和绑定结果进中枢 Event / concerns，识别过程留在智能体。</li>
+    <li><b>准入权交给中枢</b>：智能体只提交提案，准入、退出、引用保护由中枢执行（逻辑已有，搬位置）。</li>
+    <li><b>事件提升为完整对象</b>：类型、主客体、时间、证据引用作为 Event 的属性存储和查询，不再从 signal 文档里临时取。</li>
+  </ol>
+  <h3>中枢</h3>
+  <ol start="5">
+    <li><b>合并模型层</b>：事件本体并入世界 Schema；新增 EventType、ScenarioType、ParamDef、Scenario、SimRun、Plan 对象类型和 derived_from、acts_on、evaluates、overlaid_on、took_action 关系。</li>
+    <li><b>事实区 / 假设区</b>：写入接口按分区限制，假设区对象只能引用事实区，不能修改；所有假设区对象都带过期判定（现有五个前提：世界版本、对照、参数、事件、规则）。</li>
+    <li><b>参数集中登记</b>：<code>sim/rules.py</code>、<code>swarm/rules.py</code>、情景默认值等 H 参数统一进 ParamDef，带「已校准 / 未校准」和来源，推演结果引用参数版本。</li>
+    <li><b>统一行动目录</b>：链见 12 类 + 企业经营行动；行动类型登记效果函数与时滞。</li>
+    <li><b>函数登记改为平台实现</b>，补多主体推演函数。</li>
+  </ol>
+  <h3>推演侧</h3>
+  <ol start="10">
+    <li><b>影响推演、多主体推演、策划都成为编排层上的智能体</b>：共用任务、日志、模型网关；结果统一写成 SimRun / Plan。</li>
+    <li><b>串起工作流</b>：事件准入后可一键走完「情景 → 影响推演 → 多主体推演 → 策划叠加 → 报告」，每一步都是中枢里可引用的对象。</li>
+    <li><b>主体智能体从中枢取事实</b>：企业份额、挂接从中枢算；人设、记忆留在编排层；动作只能从中枢行动目录选。</li>
+  </ol>
+  <h3>存储与界面</h3>
+  <ol start="13">
+    <li><b>物理分层</b>：把 <code>world.db</code> 拆成中枢库（事实 + 假设，提交快照只含事实区）和编排库（任务、日志、模型缓存、智能体记忆）；底座保持文件 + 只读连接器。<code>reset</code> 只清编排库和假设区。</li>
+    <li><b>前端导航按三层</b>：感知（事件智能体视角）· 中枢（本体浏览、治理、模型层）· 推演与策划（智能体工作台）。现有页面基本保留，只调整归属和入口。</li>
+  </ol>
+</section>
+
+<section id="s8">
+  <h2><span class="no">08</span>分阶段实施</h2>
+  <p>每一阶段结束时平台都能完整运行，单元测试（29 项）和端到端测试（27 项）保持通过。</p>
+  <table>
+    <thead><tr><th style="width:70px">阶段</th><th>内容</th><th style="width:240px">完成标志</th></tr></thead>
+    <tbody>
+      <tr><td><b>P1</b></td><td>中枢模型层：合并事件本体进世界 Schema，新增对象与关系类型，函数登记改平台实现，参数集中登记，统一行动目录</td><td>Schema 校验通过；事件 / 情景 / 结果都能按对象类型查询</td></tr>
+      <tr><td><b>P2</b></td><td>中枢分区与存储：事件提升为对象，信号拆分，SimRun 统一，事实区 / 假设区写入限制，拆库</td><td>快照只含事实区；假设区写事实区被拒绝；reset 行为不变</td></tr>
+      <tr><td><b>P3</b></td><td>产业事件智能体：感知代码收拢，提案 → 中枢准入，异步运行，发现与预警归位</td><td>34 条本体事件与现在一致；事件页功能不变</td></tr>
+      <tr><td><b>P4</b></td><td>编排层通用化：任务 / 日志 / 模型网关抽出；影响推演、策划改为智能体；工作流串联</td><td>一键工作流跑通减速器停产案例</td></tr>
+      <tr><td><b>P5</b></td><td>前端按三层重组，更新设计文档</td><td>端到端测试覆盖新导航</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="s9">
+  <h2><span class="no">09</span>待你确认</h2>
+  <div class="card">
+  <ol>
+    <li><b>推演结果放哪</b>：我建议影响推演和多主体推演的<b>结果摘要</b>进中枢假设区（便于策划叠加、报告引用、过期判定），逐期动作日志和对话留在编排层。还是你希望结果整体留在编排层，中枢只放情景？</li>
+    <li><b>假设区与事实区的边界</b>：我建议假设区只能引用、不能改事实区。是否需要「推演结论被采纳后转为事实」这条路（比如被确认的预测）？</li>
+    <li><b>监测发现与预警</b>：我建议留在产业事件智能体（可重算）。如果预警需要人工确认后正式发布、被其他模块引用，就把「已发布预警」作为中枢对象。</li>
+    <li><b>是否拆库</b>：拆成中枢库和编排库更清楚，但改动面较大（P2）。也可以先只做逻辑分层（表名前缀 + 写入限制），以后再拆。</li>
+    <li><b>实施顺序</b>：是否按 P1 → P5 推进，还是先做某一层（比如先把产业事件智能体收拢出来）？</li>
+  </ol>
+  </div>
+  <div class="footer">网链世界平台 · 架构调整方案 v0.1 · 现状数字取自当前 data/world.db 与 config/（2026-12-06）· 方案确认后再改代码</div>
+</section>
+</main>
+</div>
+
+</body></html>
