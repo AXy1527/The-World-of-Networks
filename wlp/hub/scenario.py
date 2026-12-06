@@ -1,4 +1,4 @@
-"""scenario.py —— 信号 → 情景（按产业事件本体 config/industry_event_ontology.yaml）
+"""scenario.py —— 中枢函数 event_to_scenario：事件 → 情景（规则在中枢模型层 world_schema#event_model）
 
 三步，每步留痕；阻断时情景仍生成（写明缺什么），但不进推演：
   1. 小类：本体默认 subtype；有 direction_cues 时用原文动作词覆盖（停产 → S1，扩产 → S2）
@@ -15,25 +15,21 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
-from functools import lru_cache
 
-from wlp.util import digest, load_yaml
+from wlp.hub import model as M
+from wlp.util import digest
 
 CN = {'一': 1, '两': 2, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10, '十二': 12}
 NEG = {'S1', 'S3', 'D2', 'T3', 'C1', 'L1', 'L3'}
 
 
-@lru_cache
 def ontology():
-    o = load_yaml('industry_event_ontology.yaml')
-    bad = [t['awareness_type'] for t in o['types'] if t.get('simulable') not in ('yes', 'conditional', 'no')]
-    if bad:   # YAML 1.1 会把裸 yes/no 解析成布尔值
-        raise ValueError(f'产业事件本体 simulable 必须是带引号的 "yes"/"conditional"/"no"：{bad}')
-    return o
+    """事件模型（中枢模型层）。保留旧名，调用方不变"""
+    return M.event_model()
 
 
 def type_def(t: str):
-    return next((x for x in ontology()['types'] if x['awareness_type'] == t), None)
+    return M.event_type(t)
 
 
 def _num(s: str):

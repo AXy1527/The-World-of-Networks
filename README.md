@@ -93,7 +93,7 @@ python -m wlp serve      # http://127.0.0.1:8780/
 ```
 data/     world_seed.db（静态世界快照）· sources/（重建世界与事件库的源文件）· samples/
 scripts/  start.sh（常驻启动）· install_launchagent.sh（开机自启）
-config/   event_store.yaml（事件库分层）· industry_event_ontology.yaml（事件 → 情景）· event_types.yaml · world_schema.yaml …
+config/   world_schema.yaml（本体中枢模型：对象分区 · 关系 · 函数 · 行动 · 事件模型）· event_store.yaml（事件库分层）· event_types.yaml …
 wlp/
   importer.py      世界数据导入（只读数据文件，不执行外部代码；事件不导入）
   events.py        产业事件库：原库只读连接、进入 / 退出本体、跨源查询、审计

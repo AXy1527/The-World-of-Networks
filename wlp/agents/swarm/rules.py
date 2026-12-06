@@ -41,7 +41,8 @@ def P(key):
     return PARAMS[key]['value']
 
 
-# 主体的封闭动作集（大模型决策也只能从这里选，选错退回规则）
+# 主体的封闭动作集（大模型决策也只能从这里选，选错退回规则）。
+# 每个动作都映射到本体中枢的行动类型（config/world_schema.yaml#actions.agent_map；测试校验无遗漏）
 ACTIONS = {
     'enterprise': {
         'draw_inventory': '动用库存，缓冲本环节冲击',

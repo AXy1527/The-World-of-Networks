@@ -21,6 +21,7 @@ from wlp.hub.sim import network as N
 from wlp.hub.sim import net_of
 from wlp.hub.sim.rules import SCENARIO_TYPES
 from wlp.agents.swarm.rules import ACTIONS, P
+from wlp.hub import model as HM
 
 
 class World:
@@ -228,7 +229,7 @@ def run(W, env: dict, policy=None, on_round=None) -> dict:
                 continue
             mem[a['id']].setdefault('done', set()).add(act)
             eff = apply(world, a, act, t)
-            rec = dict(round=t, agent_id=a['id'], agent=a['name'], role=a['role'], action=act, action_label=ACTIONS[a['kind']][act],
+            rec = dict(round=t, agent_id=a['id'], agent=a['name'], role=a['role'], action=act, action_label=ACTIONS[a['kind']][act], hub_action=HM.agent_action(act),
                        reason=why, decided_by=src, observed=obs, effective_at=eff['effective_at'], effect=eff['effect'])
             actions.append(rec)
             acted.append(rec)

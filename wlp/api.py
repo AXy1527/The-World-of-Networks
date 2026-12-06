@@ -12,6 +12,7 @@
   POST /api/scenarios/<id>/simulate                          情景推演 → 情景空间
 对象
   GET  /api/world · /api/nodes/<code>（含跨源事件）· /api/concepts · /api/ontology
+  GET  /api/hub/model                 本体中枢模型层：分区、事件类型 → 情景小类、参数登记、统一行动目录、函数登记
 推演
   POST /api/simulate {concept, engine, magnitude, duration, polarity, subject?, save?}
   GET  /api/outcomes · /api/outcomes/<id> · POST /api/outcomes/<id>/replay
@@ -54,6 +55,7 @@ from wlp.agents import brief as BR
 from wlp.agents import planner as PA
 from wlp.agents.swarm.manager import SwarmManager
 from wlp.platform import Platform, stop_of
+from wlp.hub import model as HM
 from wlp.hub.store import meta_get
 from wlp.util import ROOT, load_yaml
 
@@ -87,16 +89,28 @@ class App:
         ids = {}
         for r in con.execute('SELECT relation, status, COUNT(*) c FROM identity WHERE rank=0 GROUP BY relation, status'):
             ids.setdefault(r['relation'], {})[r['status']] = r['c']
-        schema = load_yaml('world_schema.yaml')
+        schema = HM.schema()
         return dict(version=W.version, crosswalk=W.crosswalk_version, lianjian=meta_get(con, 'lianjian_version'),
                     counts=dict(IndustryNode=len(W.nodes), Enterprise=len(W.enterprises), Product=cnt('product'), ProductConcept=len(W.concepts), Dependency=len(W.dependencies),
                                 RoadmapChain=len(W.chains), ChainNode=cnt('chain_node'), Project=cnt('project'), ActionType=len(W.actions),
                                 OntologyEvent=cnt('onto_event'), Outcome=cnt('outcome'), Plan=cnt('plan_record'), Decision=cnt('decision')),
                     attach_status={r['attach_status']: r['c'] for r in con.execute('SELECT attach_status, COUNT(*) c FROM product GROUP BY attach_status')},
                     identity=ids, sources=[dict(r) for r in con.execute('SELECT * FROM source ORDER BY name')], tree=tree,
-                    object_types={k: dict(label=v['label'], meaning=v['meaning']) for k, v in schema['object_types'].items()},
+                    object_types={k: dict(label=v['label'], meaning=v['meaning'], zone=v.get('zone')) for k, v in schema['object_types'].items()},
                     relation_types={k: dict(frm=v['from'], to=v['to'], governed=bool(v.get('governed'))) for k, v in schema['relation_types'].items()},
                     functions={k: v['impl'] for k, v in schema['functions'].items()}, actions=list(W.actions.values()))
+
+    def hub_model(self, q):
+        """本体中枢模型层：分区、事件类型 → 情景小类、参数登记、统一行动目录、函数登记"""
+        s, em = HM.schema(), HM.event_model()
+        zones = {z: [dict(type=k, label=v['label'], meaning=v['meaning']) for k, v in s['object_types'].items() if v.get('zone') == z] for z in HM.ZONES}
+        return dict(version=s['version'], rules_digest=HM.rules_digest(), zones=zones,
+                    relations={k: dict(frm=v['from'], to=v['to'], meaning=v.get('meaning') or v.get('rule') or v.get('source') or '') for k, v in s['relation_types'].items()},
+                    event_model=dict(version=em['version'], families=em['families'], subtypes=em['subtypes'],
+                                     types=[dict(type=t['awareness_type'], family=t['family'], simulable=t['simulable'], subtype=(t.get('scenario') or {}).get('subtype'),
+                                                 cues=t.get('direction_cues') or {}, anchor_role=t.get('anchor_role'), needs=t.get('needs') or [], reason=t.get('reason') or t.get('note') or '')
+                                            for t in em['types']]),
+                    params=HM.params(), actions=HM.actions(self.p.W), functions=HM.functions(), function_problems=HM.check_functions())
 
     def node(self, code):
         W = self.p.W
@@ -381,6 +395,7 @@ class App:
             if path == '/api/identity': return self.identity(q)
             if path == '/api/concepts': return self.concepts(q)
             if path == '/api/ontology': return self.ontology(q)
+            if path == '/api/hub/model': return self.hub_model(q)
             if path == '/api/health': return dict(ok=True, world=P.W.version)
             if path == '/api/llm': return P.llm.info()
             if path == '/api/swarm': return self.swarm.list(q['outcome'][0] if q.get('outcome') else None)

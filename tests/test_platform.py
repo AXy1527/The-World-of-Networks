@@ -308,6 +308,27 @@ def _():
         assert not r['fresh'] and any(why in x for x in r['reasons']), (why, r)
 
 
+@case('中枢模型层：Schema 分区完整（事实 / 模型 / 假设）；函数登记全部指向平台真实函数；多主体动作全部映射到中枢行动目录；参数统一登记')
+def _():
+    from wlp.hub import model as HM
+    from wlp.agents.swarm import rules as SR
+    zones = {k: v.get('zone') for k, v in HM.schema()['object_types'].items()}
+    assert set(zones.values()) == set(HM.ZONES) and None not in zones.values(), zones
+    assert zones['Event'] == 'fact' and zones['Scenario'] == zones['SimRun'] == zones['Plan'] == 'hypothesis' and zones['EventType'] == 'model'
+    assert HM.check_functions() == [], HM.check_functions()
+    keys = {a['key'] for a in HM.actions(W)}
+    for kind, acts in SR.ACTIONS.items():
+        for a in acts:
+            assert a in HM.schema()['actions']['agent_map'], f'动作 {a} 没有映射到中枢行动'
+            m = HM.agent_action(a)
+            assert m is None and a == 'wait' or m in keys, (a, m)
+    ps = HM.params()
+    assert all(set(v) >= {'value', 'label', 'source', 'calibrated', 'owner', 'status'} for v in ps.values())
+    assert {'event_to_scenario', 'impact', 'swarm', 'plan'} <= {v['owner'] for v in ps.values()}
+    assert not (ROOT / 'config/industry_event_ontology.yaml').exists(), '事件模型应已并入 world_schema'
+    return f"{len(zones)} 类对象 · {len(HM.functions())} 个函数 · {len(keys)} 类行动 · {len(ps)} 个参数（已校准 {sum(v['calibrated'] for v in ps.values())}）"
+
+
 @case('本体：事件词表 24 类在产业事件本体中全部有定义；simulable 取值是字符串')
 def _():
     from wlp.util import load_yaml
