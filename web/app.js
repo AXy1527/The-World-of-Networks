@@ -338,6 +338,96 @@
           <td class="num tn">${(p.project_ids || []).length + p.custom.length}</td><td>${rt(p.result.years[3].rating)}</td><td class="num tn"><b>${pct(p.result.p_target)}</b></td><td><button class="btn sm" data-pl-load="${esc(p.id)}" data-pl-load-chain="${p.chain_no}">打开</button></td></tr>`).join('') || '<tr><td class="empty">还没有保存的方案</td></tr>'}</table></div>`;
   }
 
+  /* =================================================================== 多主体推演（参考 MiroFish 五步流水线） */
+  const SW_STEPS = [['1', '选择冲击', '影响推演结论'], ['2', '搭建环境', '主体与配置'], ['3', '逐期推演', '主体行动'], ['4', '推演报告', 'ReACT 报告智能体'], ['5', '深度互动', '访谈 · 追问']];
+  const ACT_CN = { draw_inventory: '动用库存', switch_supplier: '切换供应商', expand_capacity: '扩产', report_gov: '上报政府', wait: '观望', coordinate_supply: '保供协调', issue_policy: '扶持政策', launch_recruit: '补链招商' };
+  const ROLE_CN = { subject: '事件主体', alt_supplier: '替代供给方', downstream: '下游使用方', government: '政府' };
+  const ROLE_C = { subject: '#C0573E', alt_supplier: '#4FA57E', downstream: '#8E80D6', government: '#4E9AA6' };
+  async function pollTask(tid, label) {
+    for (let i = 0; i < 1500; i++) {
+      const t = await api('/swarm/tasks/' + tid);
+      S.swTask = Object.assign({ label }, t); paintTask();
+      if (t.status === 'completed' || t.status === 'failed') { S.swTask = null; paintTask(); if (t.status === 'failed') toast(label + '失败：' + (t.error || '')); return t; }
+      await new Promise((r) => setTimeout(r, i < 20 ? 250 : 800));
+    }
+  }
+  function paintTask() {
+    const e = $('#swTask'); if (!e) return; const t = S.swTask;
+    e.innerHTML = t ? `<div class="sw-task"><b>${esc(t.label)}</b><span class="muted sm">${esc(t.message || '')}</span><div class="bar"><i style="width:${t.progress || 0}%"></i></div><span class="tn sm">${t.progress || 0}%</span></div>` : '';
+  }
+  async function vSwarm() {
+    await llmInfo();
+    const L = S.cache.llm || {};
+    if (!S.sw) {
+      const [sims, outs] = await Promise.all([api('/swarm'), cache('outs', () => api('/outcomes'))]);
+      const ok = outs.filter((o) => o.request.engine === 'supply_cut');
+      return head('var(--sim)', '推演 · 多主体', '多主体推演', '影响推演回答「冲击怎么传」；多主体推演再往前一步：把冲击波及的省内企业和政府作为主体放进数字世界，让它们逐期观察、决策、行动——动用库存、切换供应商、扩产、上报、保供协调——行动又改变冲击的传导。最后与「不行动」对比，看哪些应对有效、哪些来不及。架构参考 MiroFish 的五步流水线；所有数字由引擎计算，大模型只参与决策与写作。') +
+        `<div class="sw-steps">${SW_STEPS.map(([n, t, d]) => `<div class="sw-step"><i>${n}</i><b>${t}</b><span>${d}</span></div>`).join('')}</div>
+        <div class="grid g2"><div class="card"><h3>从一个推演结论开始<small>目前支持供给中断 / 产能收缩</small></h3>${ok.map((o) => `<div class="chain-hit"><div class="nm">${esc(o.event ? o.event.title : o.id)}<div class="muted xs">${esc(o.concept_name)} · 强度 ${o.request.magnitude} · ${o.request.duration} 月 · 波及 ${o.impact_count} 个产品</div></div>
+            <button class="btn sm" data-sw-new="${esc(o.id)}" data-sw-policy="rule">规则主体</button>${L.configured ? `<button class="btn ai sm" data-sw-new="${esc(o.id)}" data-sw-policy="llm">${aiTag} 大模型主体</button>` : ''}</div>`).join('') || '<div class="empty">还没有可用的推演结论，先去「影响推演」推演一个断供事件。</div>'}
+          ${L.configured ? '' : llmOff('大模型主体决策与推演报告')}</div>
+          <div class="card"><h3>已有的多主体推演<small>${sims.length}</small></h3>${sims.map((x) => `<div class="chain-hit"><div class="nm">${esc(x.title || x.id)}<div class="muted xs mono">${esc(x.id)} · ${day(x.created_at)} · ${x.agents} 个主体 · ${x.policy === 'llm' ? '大模型决策' : '规则决策'}${x.summary != null ? ' · 省内冲击降低 ' + pct(x.summary) : ''}</div></div>
+            <span class="pill ${x.status === 'completed' ? 'ok' : 'line'}">${esc(x.status)}</span>${fresh(x.staleness)}<button class="btn sim sm" data-sw-open="${esc(x.id)}">打开</button></div>`).join('') || '<div class="empty">还没有</div>'}</div></div>`;
+    }
+    const s = await api('/swarm/' + S.sw);
+    const step = S.swStep || (s.report ? 4 : s.run ? 3 : s.env ? 2 : 1);
+    const ob = s.outcome_brief || {};
+    const tabs = `<div class="sw-steps tabs">${SW_STEPS.map(([n, t, d]) => {
+      const k = +n, en = k === 1 || (k === 2 && s.env) || (k >= 3 && s.run);
+      return `<button class="sw-step ${k === step ? 'on' : ''} ${en ? '' : 'off'}" ${en ? `data-sw-step="${k}"` : 'disabled'}><i>${n}</i><b>${t}</b><span>${d}</span></button>`;
+    }).join('')}</div>`;
+    let body = '';
+    if (step === 1) {
+      body = `<div class="card"><h3>冲击（来自影响推演）</h3><div class="kv"><span>结论</span><span><a data-open-out="${esc(s.outcome_id)}">${esc(s.outcome_id)}</a>${ob.event ? ' · ' + esc(ob.event.title) : ''}</span><span>情景</span><span>${esc(ob.engine_label)} · ${esc(ob.concept)} · 强度 ${ob.magnitude} · 持续 ${ob.duration} 期</span>
+        <span>决策方式</span><span>${s.policy === 'llm' ? aiTag + ' 大模型从封闭动作集中选择，选错退回规则' : '规则策略（确定、可复现）'}</span><span>注入变量</span><span>${(s.injections || []).map((i) => `第 ${i.period} 期 ${i.kind === 'magnitude' ? '强度' : '持续期'} → ${i.value}`).join('；') || '无'}</span></div>
+        <div class="row" style="margin-top:12px"><button class="btn sim" data-sw-prepare="1">${s.env ? '重新搭建环境' : '搭建环境 →'}</button></div></div>`;
+    } else if (step === 2) {
+      const ag = s.env.agents, roles = {};
+      ag.forEach((a) => { roles[a.role] = (roles[a.role] || 0) + 1; });
+      body = `<div class="grid g4">${Object.entries(roles).map(([k, v]) => kpi(ROLE_C[k], ROLE_CN[k], v, '')).join('')}</div>
+        <div class="grid g2" style="margin-top:16px"><div class="card"><h3>主体<small>来自企业产品表真实挂接 · 待复核</small></h3><table><thead><tr><th>主体</th><th>角色</th><th>环节</th><th class="num">份额</th><th class="num">库存</th><th class="num">切换时滞</th></tr></thead>${ag.map((a) =>
+          `<tr><td><b class="mono xs">${a.id}</b> ${esc(a.name)}<div class="muted xs">${esc(a.persona)}</div></td><td><span class="pill" style="background:${ROLE_C[a.role]}22;color:${ROLE_C[a.role]}">${ROLE_CN[a.role]}</span></td><td class="sm">${esc(a.concept_name || '—')}</td>
+            <td class="num tn">${a.capacity_share != null ? (a.capacity_share * 100).toFixed(1) + '%' : '—'}</td><td class="num tn">${a.inventory_months ? a.inventory_months + ' 月' : '—'}</td><td class="num tn">${a.switch_lag ? a.switch_lag + ' 期' : '—'}</td></tr>`).join('')}</table></div>
+          <div class="stack"><div class="card"><h3>推演配置</h3><div class="kv"><span>推演期数</span><span>${s.env.config.periods} 期（一期≈一月）</span><span>冲击</span><span>强度 ${s.env.config.magnitude} · 持续 ${s.env.config.duration} 期</span><span>决策</span><span>${s.policy === 'llm' ? '大模型' : '规则'}</span></div>
+            <table style="margin-top:10px">${Object.entries(s.env.config.params).map(([k, v]) => `<tr><td class="sm">${esc(v.label)}</td><td class="num tn sm">${esc(JSON.stringify(v.value))}</td><td>${v.calibrated ? '<span class="pill ok">已校准</span>' : '<span class="pill neg">H 未校准</span>'}</td></tr>`).join('')}</table></div>
+            <div class="card"><h3>上帝视角：注入变量</h3><p class="sm ink2">在某一期改变冲击强度或持续期（如「第 2 期起停产延长到 6 个月」），重新运行看主体如何反应。</p>
+              <div class="row"><label class="f">第几期<input type="number" id="injT" min="0" max="${s.env.config.periods - 1}" value="2" style="width:70px"></label><label class="f">变量<select id="injK"><option value="duration">持续期</option><option value="magnitude">强度</option></select></label><label class="f">新值<input type="number" id="injV" step="0.05" value="6" style="width:80px"></label><button class="btn" style="align-self:end" data-sw-inject="1">注入</button></div></div>
+            <div class="row"><button class="btn sim" data-sw-start="1">${s.run ? '重新运行' : '开始逐期推演 →'}</button></div></div></div>`;
+    } else if (step === 3) {
+      const S2 = s.summary, rs = s.run.rounds, mx = Math.max(...rs.map((r) => r.max_impact), 1e-6);
+      body = `<div class="grid g4">${kpi('var(--sim)', '主体动作', S2.actions, Object.entries(S2.by_action).map(([k, v]) => ACT_CN[k] + ' ' + v).join(' · '))}${kpi('var(--plan)', '省内主体累计冲击', pct(S2.exposure_cut), `降低：${f3(S2.exposure_base)} → ${f3(S2.exposure_run)}`)}${kpi('var(--event)', '生效太晚的动作', S2.late_actions, `冲击第 ${S2.duration} 期结束`)}${kpi('var(--acc)', '决策来源', s.policy === 'llm' ? `大模型 ${S2.decided_by.llm || 0}` : '规则', `规则 ${S2.decided_by.rule || 0}${s.policy_stats ? ' · 调用 ' + s.policy_stats.calls + ' 次' : ''}`)}</div>
+        <div class="card" style="margin-top:16px"><h3>逐期时间线<small>柱 = 产品环节最大冲击；点 = 主体动作</small></h3><div class="sw-tl">${rs.map((r) => `<div class="col"><div class="b" style="height:${(r.max_impact / mx) * 90}px" title="第 ${r.round} 期 环节最大冲击 ${r.max_impact}"></div><div class="dots">${s.run.actions.filter((x) => x.round === r.round).map((x) => `<i style="background:${ROLE_C[x.role]}" title="${esc(x.agent + '：' + ACT_CN[x.action])}"></i>`).join('')}</div><span>${r.round}</span></div>`).join('')}</div>
+          <div class="muted xs" style="margin-top:6px">${Object.entries(ROLE_C).map(([k, c]) => `<i class="lg" style="background:${c}"></i>${ROLE_CN[k]}`).join('　')}</div></div>
+        <div class="grid g2" style="margin-top:16px"><div class="card"><h3>动作日志<small>${s.run.actions.length}</small></h3><div class="sw-log">${s.run.actions.map((x) => `<div class="it"><span class="t tn">T${x.round}</span><span class="pill" style="background:${ROLE_C[x.role]}22;color:${ROLE_C[x.role]}">${ACT_CN[x.action]}</span><b>${esc(x.agent)}</b>${x.decided_by === 'llm' ? aiTag : ''}<div class="sm ink2">${esc(x.reason)}</div><div class="muted xs">→ ${esc(x.effect)}</div></div>`).join('')}</div></div>
+          <div class="stack"><div class="card"><h3>主体：不行动 vs 行动后<small>累计承受冲击</small></h3><table>${S2.agent_rows.slice(0, 12).map((r) => `<tr><td class="sm">${esc(r.name)}<div class="muted xs">${esc(r.node)} · ${r.actions.map((a) => ACT_CN[a]).join('、') || '无动作'}</div></td><td class="num tn">${f3(r.base)}</td><td class="num tn"><b>${f3(r.run)}</b></td><td style="width:22%"><div class="bar"><i style="width:${r.base ? (r.run / r.base) * 100 : 0}%"></i></div></td></tr>`).join('')}</table></div>
+            <div class="card"><h3>产品环节</h3><table>${S2.nodes.slice(0, 8).map((n) => `<tr><td class="sm">${esc(n.name)}</td><td class="num tn">峰值 ${f3(n.peak_base)} → <b>${f3(n.peak_run)}</b></td><td class="num tn">累计 ${f3(n.sum_base)} → <b>${f3(n.sum_run)}</b></td></tr>`).join('')}</table>
+              <div class="note" style="margin-top:8px">库存只缓冲企业自身，不改变环节冲击；切换供应商按企业产能份额改变环节可替代度——省内小企业的行动很难改变整个环节，这是如实结果。</div></div>
+            <div class="row"><button class="btn ai" data-sw-report="1" ${L.configured ? '' : 'disabled'}>${aiTag} 生成推演报告 →</button><button class="btn" data-sw-step="5">访谈主体</button></div></div></div>`;
+    } else if (step === 4) {
+      const rep = s.report;
+      if (!rep) {
+        body = `<div class="card">${L.configured ? `<p class="ink2">报告智能体先规划大纲，再逐章用 ReACT 方式调用工具（总览、时间线、主体记录、环节对比、时机检查、访谈）查推演记录后写作；每个结论必须引用事实编号，引用不存在的句子会被删除。</p><button class="btn ai" data-sw-report="1">${aiTag} 生成报告</button>` : llmOff('推演报告')}</div>`;
+      } else {
+        const fx = Object.fromEntries(rep.facts.map((f) => [f.id, f.text]));
+        const cite = (t) => esc(t).replace(/\[(F\d+)\]/g, (m, k) => `<sup class="cite" title="${esc(fx[k] || '')}">${k}</sup>`).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+        body = `<div class="card sw-report"><div class="ey" style="--c:var(--ai)">${aiTag} 推演报告 · ${esc(rep.model)} · ${day(rep.generated_at)}</div><h2>${esc(rep.outline.title)}</h2>${rep.outline.summary ? `<p class="lead">${cite(rep.outline.summary)}</p>` : ''}
+          ${rep.sections.map((x, i) => `<h3>${i + 1}. ${esc(x.title)}</h3><div class="body">${cite(x.content)}</div><div class="muted xs">调用工具 ${x.tool_calls} 次：${x.trace.map((tr) => tr.tool).join('、')}${x.dropped.length ? ` · 删去 ${x.dropped.length} 句无效引用` : ''}</div>`).join('')}</div>
+          <details class="card"><summary><b>事实清单</b>（${rep.facts.length} 条，报告只能引用这些）</summary>${rep.facts.map((f) => `<div class="sm"><b class="mono">[${f.id}]</b> ${esc(f.text)}</div>`).join('')}</details>`;
+      }
+    } else if (step === 5) {
+      const ag = s.env.agents;
+      const hist = s.chat || [];
+      body = `<div class="grid g2"><div class="card"><h3>${aiTag} 访谈主体<small>只依据画像与推演记录回答</small></h3>${L.configured ? `<div class="row"><select id="ivA" style="width:280px">${ag.map((a) => `<option value="${a.id}">${a.id} ${esc(a.name)}（${ROLE_CN[a.role]}）</option>`).join('')}</select></div>
+          <div class="row" style="margin-top:8px"><input type="text" id="ivQ" style="flex:1" value="你在这次停产冲击里做了什么？为什么？"><button class="btn ai" data-sw-interview="1">提问</button></div>
+          <div>${(S.swIv || []).map((x) => `<div class="adv"><b>${esc(x.name)}</b>：${esc(x.answer)}<small>问：${esc(x.question)}${x.retried ? ' · 首次回答声称做过未做的动作，已要求按记录重答' : ''}${(x.unsupported_claims || []).length ? ' · <span style="color:#B3453B">仍含记录外说法：' + esc(x.unsupported_claims.join('、')) + '</span>' : ''}</small></div>`).join('')}</div>` : llmOff('访谈')}</div>
+        <div class="card"><h3>${aiTag} 追问报告</h3>${!s.report ? '<div class="muted sm">先生成报告</div>' : `<div class="sw-chat">${hist.map((m) => `<div class="m ${m.role}">${esc(m.content)}</div>`).join('') || '<div class="muted sm">例如：哪些企业的应对最有效？政府介入早一点会怎样？</div>'}</div>
+          <div class="row" style="margin-top:8px"><input type="text" id="swMsg" style="flex:1" placeholder="追问报告作者"><button class="btn ai" data-sw-chat="1">发送</button></div>`}</div></div>`;
+    }
+    return `<div class="crumb"><span><a data-sw-home="1">多主体推演</a></span><span class="mono">${esc(s.id)}</span></div>` +
+      head('var(--sim)', '多主体推演', esc((s.report && s.report.outline.title) || (ob.event ? ob.event.title : s.outcome_id)), '', `${fresh(s.staleness)}<span class="pill line">${esc(s.status)}</span>`) + tabs + '<div id="swTask"></div>' + body +
+      `<div class="note" style="margin-top:16px">口径：主体来自企业产品表挂接（待复核）；主体动作的效果与时滞为我方设定（H，未校准），与影响推演 IOPE 的见效窗口同一口径；推演结果存情景空间，不写回本体。</div>`;
+  }
+
   /* =================================================================== 监测与预警 */
   async function vAnalyze() {
     const [F, A] = await Promise.all([api('/findings'), api('/alerts')]);
@@ -407,7 +497,7 @@
   }
 
   /* =================================================================== 框架 */
-  const VIEWS = { events: vEvents, object: vObject, analyze: vAnalyze, impact: vImpact, planning: vPlanning, space: vSpace, ontology: vOntology, govern: vGovern, world: vWorld };
+  const VIEWS = { events: vEvents, object: vObject, analyze: vAnalyze, impact: vImpact, swarm: vSwarm, planning: vPlanning, space: vSpace, ontology: vOntology, govern: vGovern, world: vWorld };
   let renderSeq = 0;
   async function render() {
     const my = ++renderSeq;
@@ -452,7 +542,30 @@
     if (!t || t.type === 'checkbox') return;
     const d = t.dataset;
     try {
-      if (d.v) return go(d.v);
+      if (d.v) { if (d.v === 'swarm') { S.sw = null; S.swStep = null; } return go(d.v); }
+      if (d.swHome) { S.sw = null; S.swStep = null; return render(); }
+      if (d.swOpen) { S.sw = d.swOpen; S.swStep = null; S.swIv = []; return render(); }
+      if (d.swStep) { S.swStep = +d.swStep; return render(); }
+      if (d.swNew) {
+        t.disabled = true;
+        const sm = await api('/swarm', { outcome: d.swNew, policy: d.swPolicy });
+        S.sw = sm.id; S.swStep = 1; S.swIv = []; await render();
+        await pollTask((await api('/swarm/' + sm.id + '/prepare', {})).task_id, '搭建环境');
+        S.swStep = 2; return render();
+      }
+      if (d.swPrepare) { t.disabled = true; await pollTask((await api('/swarm/' + S.sw + '/prepare', {})).task_id, '搭建环境'); S.swStep = 2; return render(); }
+      if (d.swStart) { t.disabled = true; await pollTask((await api('/swarm/' + S.sw + '/start', {})).task_id, '逐期推演'); S.swStep = 3; return render(); }
+      if (d.swReport) { t.disabled = true; S.swStep = 4; await render(); await pollTask((await api('/swarm/' + S.sw + '/report', {})).task_id, '生成报告'); return render(); }
+      if (d.swInject) {
+        await api('/swarm/' + S.sw + '/inject', { period: +$('#injT').value, kind: $('#injK').value, value: +$('#injV').value });
+        toast('已注入，重新运行后生效'); return render();
+      }
+      if (d.swInterview) {
+        t.disabled = true; toast('访谈中…');
+        const r = await api('/swarm/' + S.sw + '/interview', { agent: $('#ivA').value, question: $('#ivQ').value });
+        S.swIv = [r].concat(S.swIv || []); return render();
+      }
+      if (d.swChat) { const m = $('#swMsg').value.trim(); if (!m) return; t.disabled = true; toast('思考中…'); await api('/swarm/' + S.sw + '/chat', { message: m }); return render(); }
       if (d.seg) {
         const v = d.val;
         if (d.seg === 'evTier') { S.ev.tier = v; S.ev.sel = null; }

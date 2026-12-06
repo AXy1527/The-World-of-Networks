@@ -128,8 +128,8 @@ class Client:
         return json.loads(r['response']) if r else None
 
     # ------------------------------------------------------------------ 对话
-    def chat(self, purpose: str, messages: list, json_mode=False, cache=True, max_tokens=None) -> dict:
-        """返回 {content, data(若 json_mode), model, cached}"""
+    def chat(self, purpose: str, messages: list, json_mode=False, cache=True, max_tokens=None, json_fix=None) -> dict:
+        """返回 {content, data(若 json_mode), model, cached}。json_fix：解析失败时的修复函数（如截断补全），修复成功视为成功"""
         body = dict(model=self.cfg['model'], messages=messages, temperature=self.cfg['temperature'], max_tokens=max(max_tokens or 0, self.cfg['max_tokens']))   # 调用方给的上限只能放宽，不能低于配置
         if json_mode:
             body['response_format'] = {'type': 'json_object'}
@@ -163,8 +163,13 @@ class Client:
             try:
                 out['data'] = parse_json(out['content'])
             except (LLMError, ValueError) as e:
-                self._log(key, purpose, int((time.time() - t0) * 1000), False, r.get('usage'), body, out)
-                raise LLMError(f'JSON 解析失败：{e}') from e
+                try:
+                    if not json_fix:
+                        raise
+                    out['data'], out['json_fixed'] = json_fix(out['content']), True
+                except (LLMError, ValueError):
+                    self._log(key, purpose, int((time.time() - t0) * 1000), False, r.get('usage'), body, out)
+                    raise LLMError(f'JSON 解析失败：{e}') from e
         self._log(key, purpose, int((time.time() - t0) * 1000), True, r.get('usage'), body, out)
         return dict(out, cached=False)
 

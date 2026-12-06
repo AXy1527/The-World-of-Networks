@@ -194,7 +194,7 @@ class Platform:
 
     # ---------------------------------------------------------- 批处理与分析
     # 运行时状态（与静态世界数据分开）：reset 只清这些表，世界数据、对照与治理基线保持
-    RUNTIME_TABLES = ('signal', 'scenario', 'finding', 'onto_event', 'inbox', 'decision', 'plan_record', 'source_access', 'outcome')
+    RUNTIME_TABLES = ('signal', 'scenario', 'finding', 'onto_event', 'inbox', 'decision', 'plan_record', 'source_access', 'outcome', 'swarm_sim', 'swarm_task', 'swarm_log')
 
     def reset(self, at: str = AT) -> dict:
         """恢复演示初始状态：清掉接入的事件、方案、治理决定与结论，再从原库按时间窗重建本体事件。

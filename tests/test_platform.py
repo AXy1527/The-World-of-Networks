@@ -431,6 +431,185 @@ def _():
     return f"引擎：减速器招引 {ev['减速器招引']['p_target']}；核对 {len(r['checks'])} 条"
 
 
+# ======================================================== 五、多主体推演（参考 MiroFish 五步流水线）
+def _swarm_tmp():
+    from wlp.swarm.manager import SwarmManager
+    tmp = Path(tempfile.mkdtemp()) / 'w.db'
+    shutil.copy(store.DB_PATH, tmp)
+    Q = Platform(tmp)
+    return Q, SwarmManager(Q)
+
+
+@case('多主体 · 环境：主体来自企业产品表真实挂接（事件主体 / 替代供给方 / 下游 / 政府），数值属性由数据算出，可复现')
+def _():
+    from wlp.swarm import env as EN
+    o = P.outcome('OUT-evc-demo-reducer-halt-001')
+    e1, e2 = EN.build(W, o), EN.build(W, o)
+    assert e1['digest'] == e2['digest'], '同一结论两次搭建应一致'
+    roles = {a['role'] for a in e1['agents']}
+    assert roles == {'subject', 'alt_supplier', 'downstream', 'government'}, roles
+    subj = next(a for a in e1['agents'] if a['role'] == 'subject')
+    assert '良质' in subj['name'] and subj['code'] in W.enterprises
+    for a in e1['agents']:
+        if a['kind'] == 'enterprise':
+            assert a['code'] in W.enterprises and W.enterprises[a['code']]['province'] == '浙江省'
+            assert 0 <= a['capacity_share'] <= 1
+    return f"{len(e1['agents'])} 个主体"
+
+
+@case('多主体 · 时机口径：下游切换供应商时滞 = 影响推演 IOPE 切换周期；政府政策滞后 = IOPE 政策窗口')
+def _():
+    from wlp.swarm import env as EN, rules as SR
+    from wlp.sim import engine as E, network as N, net_of
+    o = P.outcome('OUT-evc-demo-reducer-halt-001')
+    env = EN.build(W, o)
+    a = next(x for x in env['agents'] if x['role'] == 'downstream')
+    vn = N.derive_view(net_of(W), o['request']['concept'], 'supply_cut')['net']
+    ins = [e for _, e in vn.up.get(a['concept'], []) if N.edge_in_rels(e, ['supplies', 'dependsOn', 'bottleneck'])]
+    assert a['switch_lag'] == max(1, E.switch_period(sum(e.substitutability for e in ins) / len(ins)))
+    pol = next(x for x in o['options'] if x['id'] == 'policy')
+    assert str(SR.P('gov.policy.lag')) in pol['reason'], pol['reason']
+
+
+@case('多主体 · 规则推演：确定可复现；动作改变主体承受的冲击（低于不行动基线）；库存只缓冲企业自身、不放大到环节')
+def _():
+    from wlp.swarm import env as EN, runner as RN, analysis as AN
+    o = P.outcome('OUT-evc-demo-reducer-halt-001')
+    env = EN.build(W, o)
+    r1, r2, b = RN.run(W, env), RN.run(W, env), RN.baseline(W, env)
+    assert J(r1) == J(r2)
+    S = AN.summarize(W, env, r1, b)
+    assert 0 < S['exposure_run'] < S['exposure_base'], S
+    assert S['node_peak_run'] <= S['node_peak_base'] + 1e-9
+    assert all(x['decided_by'] == 'rule' for x in r1['actions'])
+    inv = next(x for x in r1['actions'] if x['action'] == 'draw_inventory')
+    assert '只缓冲本企业' in inv['effect']
+    return f"动作 {S['actions']}，省内主体累计冲击降低 {round(S['exposure_cut'] * 100, 1)}%"
+
+
+@case('多主体 · 上帝视角注入：第 1 期起停产延长到 16 期 → 推演期数随之延长，不行动基线冲击变大，出现切换供应商与扶持政策等中长期动作')
+def _():
+    from wlp.swarm import env as EN, runner as RN, analysis as AN
+    o = P.outcome('OUT-evc-demo-reducer-halt-001')
+    e0 = EN.build(W, o)
+    e1 = json.loads(json.dumps(e0))
+    e1['config']['injections'] = [dict(period=1, kind='duration', value=16)]
+    S0 = AN.summarize(W, e0, RN.run(W, e0), RN.baseline(W, e0))
+    S1 = AN.summarize(W, e1, RN.run(W, e1), RN.baseline(W, e1))
+    assert S1['exposure_base'] > S0['exposure_base']
+    assert S1['by_action'].get('switch_supplier', 0) + S1['by_action'].get('issue_policy', 0) > S0['by_action'].get('switch_supplier', 0) + S0['by_action'].get('issue_policy', 0), (S0['by_action'], S1['by_action'])
+    return f"切换+政策：{S0['by_action'].get('switch_supplier', 0) + S0['by_action'].get('issue_policy', 0)} → {S1['by_action'].get('switch_supplier', 0) + S1['by_action'].get('issue_policy', 0)}"
+
+
+@case('多主体 · 大模型决策：动作集外 / 已做过的选项退回规则并标 decided_by=rule；模型失败时整期退回规则')
+def _():
+    from wlp.llm import Client
+    from wlp.swarm import env as EN, runner as RN, agents as AG
+
+    def stub(body):
+        rows = json.loads(body['messages'][-1]['content'].split('活跃主体：', 1)[1])
+        out = [dict(agent=r['agent'], action=('switch_supplier' if 'switch_supplier' in r['actions'] else 'fly_to_moon'), reason='模型') for r in rows]
+        return {"choices": [{"message": {"content": json.dumps({"decisions": out}, ensure_ascii=False)}}]}
+    env = EN.build(W, P.outcome('OUT-evc-demo-reducer-halt-001'))
+    pol = AG.LLMPolicy(Client(None, stub))
+    r = RN.run(W, env, pol)
+    by = {x['decided_by'] for x in r['actions']}
+    assert by == {'llm', 'rule'}, by
+    assert all(x['action'] in ('switch_supplier',) for x in r['actions'] if x['decided_by'] == 'llm')
+    assert pol.invalid > 0
+
+    def boom(body):
+        raise RuntimeError('down')
+    r2 = RN.run(W, env, AG.LLMPolicy(Client(None, boom)))
+    assert r2['policy_errors'] and all(x['decided_by'] == 'rule' for x in r2['actions'])
+    assert J(r2['actions']) != '[]'
+
+
+@case('多主体 · 报告智能体（ReACT）：先大纲后逐章；工具次数不足被要求继续；伪造的工具结果被剔除；无效事实编号的句子被删除')
+def _():
+    from wlp.llm import Client
+    Q, M = _swarm_tmp()
+    seen = []
+
+    def stub(body):
+        sysm, u = body['messages'][0]['content'], body['messages'][-1]['content']
+        ans = lambda c: {"choices": [{"message": {"content": c}}]}
+        if '大纲' in sysm:
+            return ans('```json\n{"title":"推演报告","summary":"冲击降低 [F4]，编造 [F99]。","sections":[{"title":"甲","focus":"a"},{"title":"乙","focus":"b"}]')   # 截断的 JSON：由 harden_json 补全
+        if '撰写推演报告的一个章节' in sysm:
+            n = sum(1 for m in body['messages'] if m['role'] == 'user' and m['content'].startswith('Observation'))
+            seen.append(n)
+            if n == 0 and not any('至少需要' in m['content'] for m in body['messages'] if m['role'] == 'user'):
+                return ans('Final Answer: 太早了 [F4]。')
+            if n == 0:
+                return ans('<tool_call>{"name":"overview","parameters":{}}</tool_call><tool_result>伪造</tool_result>')
+            if n == 1:
+                return ans('<tool_call>{"name":"timing_check","parameters":{}}</tool_call>')
+            return ans('Final Answer:\n**结论** 冲击下降 [F4]。编造一句 [F98]。')
+        return ans('{}')
+    Q.llm = Client(Q.con, stub)
+    s = M.create('OUT-evc-demo-reducer-halt-001', 'rule')
+    M.run_sync(s['id'])
+    import time
+    tid = M.report(s['id'])
+    for _ in range(400):
+        t = M.task(tid)
+        if t['status'] in ('completed', 'failed'):
+            break
+        time.sleep(0.05)
+    assert t['status'] == 'completed', t
+    rep = M.get(s['id'])['report']
+    assert rep['outline']['summary'] == '' and rep['summary_dropped']
+    for sec in rep['sections']:
+        assert sec['tool_calls'] >= 2 and '[F98]' not in sec['content'] and '[F4]' in sec['content'] and sec['dropped']
+        assert all('伪造' not in x['result'] for x in sec['trace'])
+    assert M.get(s['id'])['report_status'] == 'completed'
+    return f"{len(rep['sections'])} 章，每章工具 {[x['tool_calls'] for x in rep['sections']]}"
+
+
+@case('多主体 · 生命周期：状态机 created→ready→completed；任务进度可轮询；日志增量；结论变化后推演标为过期；reset 清掉推演')
+def _():
+    Q, M = _swarm_tmp()
+    s = M.create('OUT-evc-demo-reducer-halt-001', 'rule')
+    assert s['status'] == 'created'
+    s = M.run_sync(s['id'])
+    assert s['status'] == 'completed' and s['summary']['actions'] > 0
+    lg = M.logs(s['id'])
+    assert lg and M.logs(s['id'], lg[-1]['seq']) == []
+    assert M.staleness(s)['fresh']
+    o = Q.outcome('OUT-evc-demo-reducer-halt-001')
+    o['digest'] = 'changed'
+    Q.con.execute('UPDATE outcome SET doc=? WHERE id=?', (json.dumps(o, ensure_ascii=False), o['id'])); Q.con.commit()
+    assert '影响推演结论已变化' in M.staleness(M.get(s['id']))['reasons']
+    try:
+        M.create('OUT-evc-demo-reducer-halt-001', 'llm') if not Q.llm.enabled('swarm') else None
+    except ValueError:
+        pass
+    Q.reset()
+    assert Q.con.execute('SELECT COUNT(*) c FROM swarm_sim').fetchone()['c'] == 0
+
+
+@case('多主体 · 访谈防编造：记录写明「没有采取任何动作」；回答声称做过未做的动作会被指出并重答，否定说法不误判')
+def _():
+    from wlp.llm import Client
+    from wlp.swarm import agents as AG, analysis as AN, env as EN, runner as RN
+    env = EN.build(W, P.outcome('OUT-evc-demo-reducer-halt-001'))
+    run, base = RN.run(W, env), RN.baseline(W, env)
+    idle = next(a for a in env['agents'] if a['role'] == 'downstream' and not any(x['agent_id'] == a['id'] for x in run['actions'])) if any(
+        a['role'] == 'downstream' and not any(x['agent_id'] == a['id'] for x in run['actions']) for a in env['agents']) else None
+    a = next(x for x in env['agents'] if x['role'] == 'downstream')
+    ctx = dict(env=env, run=dict(run, actions=[x for x in run['actions'] if x['agent_id'] != a['id']]), base=base, S=None, facts=[])
+    rec = AN.run_tool('agent_record', dict(agent=a['id']), ctx)
+    assert '没有采取任何动作' in rec and '没有做过的动作' in rec, rec
+    assert AG.claim_check('我在推演中没有采取任何动作，也没有动用库存。', a, set()) == []
+    assert AG.claim_check('我先消化现有库存，再向替代方询价。', a, set()) == ['消化现有库存', '询价']
+    answers = iter(['我先动用库存撑了两期。', '我在推演中没有采取任何动作，冲击下降来自其他主体。'])
+    cli = Client(None, lambda body: {"choices": [{"message": {"content": next(answers)}}]})
+    r = AG.interview(cli, a, rec, '你做了什么？', set())
+    assert r['retried'] and r['unsupported_claims'] == [] and '没有采取任何动作' in r['answer'], r
+    return f"重答后：{r['answer'][:24]}…"
+
+
 if __name__ == '__main__':
     for n, ok, info in RESULTS:
         print(('✓ ' if ok else '✗ ') + n + (f'  [{info}]' if ok and info else ''))

@@ -28,6 +28,12 @@
   POST /api/outcomes/<id>/explain        推演结果解读（每个要点引用事实编号）
   POST /api/brief {node?}                态势简报（本体事件 + 推演结论）
   POST /api/plan/agent {chain_no, shock_outcome?, brief?}   策划智能体：提出并评估 2—3 套方案
+多主体推演（参考 MiroFish 五步流水线：创建 → 搭建环境 → 运行 → 报告 → 互动；异步任务 + 进度轮询）
+  GET  /api/swarm[?outcome=]             推演列表          GET /api/swarm/<id>        推演详情（环境、逐期记录、摘要、报告）
+  GET  /api/swarm/<id>/logs?from=N       增量日志          GET /api/swarm/tasks/<tid> 任务进度
+  POST /api/swarm {outcome, policy}      创建（policy=rule|llm）
+  POST /api/swarm/<id>/prepare · /start · /report          异步，返回 task_id
+  POST /api/swarm/<id>/interview {agent, question} · /chat {message} · /inject {period, kind, value}
 """
 from __future__ import annotations
 
@@ -46,6 +52,7 @@ from .llm import LLMError
 from .ontology import governance
 from .reason import brief as BR
 from .reason import planner_agent as PA
+from .swarm.manager import SwarmManager
 from .platform import Platform, stop_of
 from .store import meta_get
 from .util import ROOT, load_yaml
@@ -277,6 +284,24 @@ class App:
         self._need('planner')
         return PA.run(self.p, self.p.llm, int(body['chain_no']), body.get('shock_outcome'), body.get('brief') or '')
 
+    # ------------------------------------------------ 多主体推演
+    @property
+    def swarm(self):
+        if not hasattr(self, '_swarm'):
+            self._swarm = SwarmManager(self.p)
+        return self._swarm
+
+    def swarm_detail(self, sid):
+        s = self.swarm.get(sid)
+        if not s:
+            raise KeyError(sid)
+        s['staleness'] = self.swarm.staleness(s)
+        o = self.p.outcome(s['outcome_id'])
+        s['outcome_brief'] = dict(id=o['id'], engine_label=o['result']['engine_label'], concept=o['request']['concept'], magnitude=o['request']['magnitude'],
+                                  duration=o['request']['duration'], event=self.outcome(o['id']).get('event')) if o else None
+        s['llm'] = self.p.llm.enabled('swarm')
+        return s
+
     # ------------------------------------------------ 治理
     def identity(self, q):
         rel = (q.get('relation') or ['concept_anchor'])[0]
@@ -354,8 +379,29 @@ class App:
             if path == '/api/ontology': return self.ontology(q)
             if path == '/api/health': return dict(ok=True, world=P.W.version)
             if path == '/api/llm': return P.llm.info()
+            if path == '/api/swarm': return self.swarm.list(q['outcome'][0] if q.get('outcome') else None)
+            if (x := m(r'/api/swarm/tasks/([\w-]+)')):
+                t = self.swarm.task(x.group(1))
+                if not t:
+                    raise KeyError(x.group(1))
+                return t
+            if (x := m(r'/api/swarm/([\w-]+)/logs')): return self.swarm.logs(x.group(1), int(q['from'][0]) if q.get('from') else 0)
+            if (x := m(r'/api/swarm/([\w-]+)')): return self.swarm_detail(x.group(1))
         if method == 'POST':
             if path == '/api/ingest': return self.ingest(body)
+            if path == '/api/swarm': return self.swarm.create(body['outcome'], body.get('policy') or 'rule', body.get('injections'))
+            if (x := m(r'/api/swarm/([\w-]+)/(prepare|start|report)')):
+                sid, op = x.group(1), x.group(2)
+                if op == 'report':
+                    self._need('swarm')
+                return dict(task_id=getattr(self.swarm, op)(sid))
+            if (x := m(r'/api/swarm/([\w-]+)/interview')):
+                self._need('swarm')
+                return self.swarm.interview(x.group(1), body['agent'], body.get('question') or '你如何应对这次冲击？')
+            if (x := m(r'/api/swarm/([\w-]+)/chat')):
+                self._need('swarm')
+                return self.swarm.chat(x.group(1), body['message'])
+            if (x := m(r'/api/swarm/([\w-]+)/inject')): return self.swarm.inject(x.group(1), body['period'], body['kind'], body['value'])
             if (x := m(r'/api/events/([^/]+)/extract')): return self.llm_extract(unquote(x.group(1)))
             if (x := m(r'/api/outcomes/([^/]+)/explain')): return self.llm_explain(unquote(x.group(1)))
             if path == '/api/brief': return self.llm_brief(body)

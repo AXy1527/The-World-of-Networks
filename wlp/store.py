@@ -40,6 +40,11 @@ CREATE TABLE IF NOT EXISTS signal (id TEXT PRIMARY KEY, doc TEXT, digest TEXT, c
 CREATE TABLE IF NOT EXISTS scenario (id TEXT PRIMARY KEY, signal_id TEXT, doc TEXT, digest TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS outcome (id TEXT PRIMARY KEY, scenario_id TEXT, origin TEXT, doc TEXT, digest TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS finding (id TEXT PRIMARY KEY, kind TEXT, doc TEXT);
+-- 多主体推演（wlp/swarm/manager.py；参考 MiroFish 的模拟 / 任务 / 日志三类状态）
+CREATE TABLE IF NOT EXISTS swarm_sim (id TEXT PRIMARY KEY, outcome_id TEXT, status TEXT, report_status TEXT, policy TEXT, doc TEXT, created_at TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS swarm_task (id TEXT PRIMARY KEY, sim_id TEXT, kind TEXT, status TEXT, progress INTEGER, message TEXT, error TEXT, created_at TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS swarm_log (sim_id TEXT, seq INTEGER, at TEXT, stage TEXT, action TEXT, details TEXT);
+CREATE INDEX IF NOT EXISTS ix_swarm_log ON swarm_log(sim_id, seq);
 CREATE TABLE IF NOT EXISTS plan_record (id TEXT PRIMARY KEY, chain_no INTEGER, doc TEXT, digest TEXT, created_at TEXT);   -- 项目策划方案（情景空间）
 CREATE INDEX IF NOT EXISTS ix_product_node ON product(node_code);
 CREATE INDEX IF NOT EXISTS ix_product_firm ON product(enterprise_code);
