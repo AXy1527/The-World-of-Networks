@@ -130,6 +130,23 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
   const o2 = await api('/outcomes/OUT-evc-demo-reducer-halt-001');
   ok('D2 撤销后恢复有效', o2.staleness.fresh);
 
+  // ---------------- E 多主体推演 · 推演图谱
+  {
+    const sw = await api('/swarm', { outcome: 'OUT-evc-demo-reducer-halt-001', policy: 'rule' });
+    const wait = async (tid) => { for (let i = 0; i < 300; i++) { const t = await api('/swarm/tasks/' + tid); if (t.status === 'completed' || t.status === 'failed') return t; await new Promise((r) => setTimeout(r, 300)); } };
+    await wait((await api('/swarm/' + sw.id + '/prepare', {})).task_id);
+    await wait((await api('/swarm/' + sw.id + '/start', {})).task_id);
+    await p.click('#nav a[data-v="swarm"]'); await settle();
+    await p.click(`[data-sw-open="${sw.id}"]`); await settle();
+    await p.waitForSelector('#swGraph svg', { timeout: 15000 }).catch(() => {});
+    const kg = await p.evaluate(() => { const k = window.__kg; if (!k) return null;
+      k.setT(3); const lit = k.graph.nodes.filter((n) => !n.source && n.run[3] > 0).length;
+      const t0 = k.graph.agents.filter((a) => a.acts.some((x) => x.round === 0 && x.action !== 'wait')).length;
+      return { nodes: k.graph.nodes.length, links: k.graph.links.length, agents: k.graph.agents.length, lit, t0, svgNodes: document.querySelectorAll('#swGraph .kg-node').length }; });
+    ok('E1 推演图谱：产品依赖网络 + 主体同图，第 3 期冲击点亮下游环节',
+      !!kg && kg.nodes >= 10 && kg.links >= 10 && kg.agents >= 5 && kg.lit >= 1 && kg.svgNodes === kg.nodes + kg.agents, JSON.stringify(kg));
+  }
+
   ok('全程无脚本错误', errs.length === 0, errs.slice(0, 3).join(' | '));
   await b.close();
   for (const [n, c, i] of res) console.log((c ? '✓ ' : '✗ ') + n + (i ? '  [' + i + ']' : ''));

@@ -291,3 +291,43 @@ sup.cite { font-size: 10px; color: #7A4FBF; background: #F2ECFB; border-radius: 
 .sw-chat { max-height: 360px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .sw-chat .m { padding: 9px 12px; border-radius: 10px; font-size: 13.5px; max-width: 92%; } .sw-chat .m.user { align-self: flex-end; background: #EEEAFB; } .sw-chat .m.assistant { background: #F4F7F9; }
 .grid.g4 { grid-template-columns: repeat(4, 1fr); }
+
+/* ---------- 推演图谱（web/graph.js） ---------- */
+.kg-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.kg-t { flex: 1; min-width: 180px; accent-color: var(--sim); }
+.kg-tl { font-size: 12.5px; color: var(--ink-2); min-width: 300px; }
+.kg-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.kg-seg button { border: 0; background: var(--panel); padding: 4px 12px; font-size: 12.5px; cursor: pointer; color: var(--ink-2); }
+.kg-seg button.on { background: var(--sim); color: #fff; }
+.kg-ck { font-size: 12.5px; color: var(--ink-2); display: inline-flex; gap: 4px; align-items: center; }
+.kg-body { position: relative; border: 1px solid var(--line-2); border-radius: 12px; background: radial-gradient(circle at 1px 1px, #E9E6DE 1px, transparent 0) 0 0/22px 22px, #FCFBF8; overflow: hidden; }
+.kg-svg { width: 100%; height: auto; display: block; cursor: grab; touch-action: none; user-select: none; }
+.kg-svg:active { cursor: grabbing; }
+.kg-node { cursor: pointer; transition: opacity .2s; }
+.kg-node circle, .kg-node rect { transition: fill .45s ease; }
+.kg-edge { transition: stroke .45s ease, opacity .2s; }
+.kg-edge.flow { stroke-dasharray: 7 5; animation: kgflow 1s linear infinite; }
+@keyframes kgflow { to { stroke-dashoffset: -12; } }
+.kg-pulse { animation: kgpulse 1.1s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes kgpulse { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(2.4); opacity: 0; } }
+.kg-lb { paint-order: stroke; stroke: #FCFBF8; stroke-width: 3px; pointer-events: none; }
+.kg-alb { paint-order: stroke; stroke: #FCFBF8; stroke-width: 3px; pointer-events: none; }
+.kg-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; align-items: start; }
+.kg-side { position: relative; max-height: 640px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 13px; }
+.kg-side h4 { font-size: 15px; margin: 2px 0 6px; }
+.kg-row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 6px; margin: 0 -6px; border-radius: 6px; font-size: 12.5px; cursor: pointer; }
+.kg-row:hover { background: var(--hover); }
+.kg-sep { height: 1px; background: var(--line-2); margin: 10px 0; }
+.kg-x { position: absolute; right: 10px; top: 6px; cursor: pointer; color: var(--ink-3); font-size: 18px; line-height: 1; }
+.kg-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 2px solid; margin-right: 5px; vertical-align: -1px; background: #fff; }
+.kg-act { padding: 6px 8px; margin: 4px -8px; border-radius: 8px; cursor: pointer; font-size: 12.5px; }
+.kg-act:hover { background: var(--hover); } .kg-act.now { background: var(--sim-soft); }
+.kg-spark { margin: 6px 0 8px; }
+.kg-legend { position: absolute; left: 12px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--ink-2); background: rgba(255,255,255,.9); padding: 6px 10px; border-radius: 9px; max-width: calc(100% - 300px); }
+.kg-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+.kg-legend i.grad { width: 26px; border-radius: 5px; background: linear-gradient(90deg, #ECE9F7, #3D2D8C); }
+.kg-legend i.ring { background: #fff; border: 2px solid; width: 9px; height: 9px; }
+.kg-legend i.ln { width: 18px; height: 0; border-radius: 0; border-top: 2px dashed #8E80D6; }
+.kg-legend i.ln.sub { border-top: 2px solid #2C7756; }
+.kg-hint { position: absolute; right: 12px; bottom: 14px; background: rgba(252,251,248,.9); padding: 0 4px; }
+@media (max-width: 1280px) { .kg-wrap { grid-template-columns: 1fr; } }

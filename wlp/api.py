@@ -300,6 +300,10 @@ class App:
         s['outcome_brief'] = dict(id=o['id'], engine_label=o['result']['engine_label'], concept=o['request']['concept'], magnitude=o['request']['magnitude'],
                                   duration=o['request']['duration'], event=self.outcome(o['id']).get('event')) if o else None
         s['llm'] = self.p.llm.enabled('swarm')
+        # 图谱化展示：冲击结论里的产品依赖子图，前端与主体、逐期行动合成一张推演图谱
+        if o:
+            r = o['result']
+            s['graph'] = dict(nodes=r.get('nodes') or {}, edges=r.get('edges') or [], hits=r.get('hits') or [], source=o['request']['concept'])
         return s
 
     # ------------------------------------------------ 治理

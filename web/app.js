@@ -370,6 +370,7 @@
             <span class="pill ${x.status === 'completed' ? 'ok' : 'line'}">${esc(x.status)}</span>${fresh(x.staleness)}<button class="btn sim sm" data-sw-open="${esc(x.id)}">打开</button></div>`).join('') || '<div class="empty">还没有</div>'}</div></div>`;
     }
     const s = await api('/swarm/' + S.sw);
+    S.swData = s;
     const step = S.swStep || (s.report ? 4 : s.run ? 3 : s.env ? 2 : 1);
     const ob = s.outcome_brief || {};
     const tabs = `<div class="sw-steps tabs">${SW_STEPS.map(([n, t, d]) => {
@@ -385,6 +386,7 @@
       const ag = s.env.agents, roles = {};
       ag.forEach((a) => { roles[a.role] = (roles[a.role] || 0) + 1; });
       body = `<div class="grid g4">${Object.entries(roles).map(([k, v]) => kpi(ROLE_C[k], ROLE_CN[k], v, '')).join('')}</div>
+        <div class="card" style="margin-top:16px"><h3>环境图谱<small>产品依赖网络（按距冲击源的传导层排列）与挂在各环节上的主体</small></h3><div id="swGraph" data-timeline="0"></div></div>
         <div class="grid g2" style="margin-top:16px"><div class="card"><h3>主体<small>来自企业产品表真实挂接 · 待复核</small></h3><table><thead><tr><th>主体</th><th>角色</th><th>环节</th><th class="num">份额</th><th class="num">库存</th><th class="num">切换时滞</th></tr></thead>${ag.map((a) =>
           `<tr><td><b class="mono xs">${a.id}</b> ${esc(a.name)}<div class="muted xs">${esc(a.persona)}</div></td><td><span class="pill" style="background:${ROLE_C[a.role]}22;color:${ROLE_C[a.role]}">${ROLE_CN[a.role]}</span></td><td class="sm">${esc(a.concept_name || '—')}</td>
             <td class="num tn">${a.capacity_share != null ? (a.capacity_share * 100).toFixed(1) + '%' : '—'}</td><td class="num tn">${a.inventory_months ? a.inventory_months + ' 月' : '—'}</td><td class="num tn">${a.switch_lag ? a.switch_lag + ' 期' : '—'}</td></tr>`).join('')}</table></div>
@@ -396,6 +398,7 @@
     } else if (step === 3) {
       const S2 = s.summary, rs = s.run.rounds, mx = Math.max(...rs.map((r) => r.max_impact), 1e-6);
       body = `<div class="grid g4">${kpi('var(--sim)', '主体动作', S2.actions, Object.entries(S2.by_action).map(([k, v]) => ACT_CN[k] + ' ' + v).join(' · '))}${kpi('var(--plan)', '省内主体累计冲击', pct(S2.exposure_cut), `降低：${f3(S2.exposure_base)} → ${f3(S2.exposure_run)}`)}${kpi('var(--event)', '生效太晚的动作', S2.late_actions, `冲击第 ${S2.duration} 期结束`)}${kpi('var(--acc)', '决策来源', s.policy === 'llm' ? `大模型 ${S2.decided_by.llm || 0}` : '规则', `规则 ${S2.decided_by.rule || 0}${s.policy_stats ? ' · 调用 ' + s.policy_stats.calls + ' 次' : ''}`)}</div>
+        <div class="card" style="margin-top:16px"><h3>推演图谱<small>产品依赖网络 × 省内主体 · 播放看冲击逐期传导、主体在哪一期出手、哪些依赖被补强</small></h3><div id="swGraph" data-timeline="1"></div></div>
         <div class="card" style="margin-top:16px"><h3>逐期时间线<small>柱 = 产品环节最大冲击；点 = 主体动作</small></h3><div class="sw-tl">${rs.map((r) => `<div class="col"><div class="b" style="height:${(r.max_impact / mx) * 90}px" title="第 ${r.round} 期 环节最大冲击 ${r.max_impact}"></div><div class="dots">${s.run.actions.filter((x) => x.round === r.round).map((x) => `<i style="background:${ROLE_C[x.role]}" title="${esc(x.agent + '：' + ACT_CN[x.action])}"></i>`).join('')}</div><span>${r.round}</span></div>`).join('')}</div>
           <div class="muted xs" style="margin-top:6px">${Object.entries(ROLE_C).map(([k, c]) => `<i class="lg" style="background:${c}"></i>${ROLE_CN[k]}`).join('　')}</div></div>
         <div class="grid g2" style="margin-top:16px"><div class="card"><h3>动作日志<small>${s.run.actions.length}</small></h3><div class="sw-log">${s.run.actions.map((x) => `<div class="it"><span class="t tn">T${x.round}</span><span class="pill" style="background:${ROLE_C[x.role]}22;color:${ROLE_C[x.role]}">${ACT_CN[x.action]}</span><b>${esc(x.agent)}</b>${x.decided_by === 'llm' ? aiTag : ''}<div class="sm ink2">${esc(x.reason)}</div><div class="muted xs">→ ${esc(x.effect)}</div></div>`).join('')}</div></div>
@@ -507,6 +510,11 @@
     if (my !== renderSeq) return;
     $('#main').innerHTML = `<div class="fade">${html}</div>`;
     const m = $('#wMag'); if (m) m.addEventListener('input', () => { $('#wMagV').textContent = m.value; });
+    const gh = $('#swGraph');
+    if (gh && S.swData && S.swData.graph && window.WLPGraph) {
+      try { const tl = gh.dataset.timeline === '1'; window.__kg = WLPGraph.mount(gh, tl ? S.swData : Object.assign({}, S.swData, { run: null, baseline: null, summary: null }), { timeline: gh.dataset.timeline === '1' && !!S.swData.run, height: gh.dataset.timeline === '1' ? 580 : 500 }); }
+      catch (e) { gh.innerHTML = `<div class="note neg">图谱渲染失败：${esc(e.message)}</div>`; console.error(e); }
+    }
     sideFoot();
     window.__rendered = (window.__rendered || 0) + 1;
   }
