@@ -86,8 +86,9 @@ class Client:
         self.transport = transport          # 测试用：callable(body) -> response dict
         self.lock = threading.Lock()         # 多线程预取时串行化缓存读写（连接为 check_same_thread=False）
         if con is not None:
-            con.execute('CREATE TABLE IF NOT EXISTS llm_call (key TEXT, purpose TEXT, model TEXT, at TEXT, ms INTEGER, ok INTEGER, usage TEXT, request TEXT, response TEXT)')
-            con.execute('CREATE INDEX IF NOT EXISTS ix_llm_key ON llm_call(key)')
+            if not con.execute("SELECT 1 FROM pragma_database_list WHERE name='orch'").fetchone():   # 独立使用（未经 hub.store.connect）时建在当前库
+                con.execute('CREATE TABLE IF NOT EXISTS llm_call (key TEXT, purpose TEXT, model TEXT, at TEXT, ms INTEGER, ok INTEGER, usage TEXT, request TEXT, response TEXT)')
+                con.execute('CREATE INDEX IF NOT EXISTS ix_llm_key ON llm_call(key)')
 
     @property
     def available(self) -> bool:

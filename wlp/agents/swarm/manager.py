@@ -194,12 +194,7 @@ class SwarmManager:
     def run_sync(self, sid: str) -> dict:
         """测试与命令行用：同步执行 prepare + start"""
         for step in (self.prepare, self.start):
-            tid = step(sid)
-            for _ in range(600):
-                t = self.task(tid)
-                if t['status'] in ('completed', 'failed'):
-                    break
-                time.sleep(0.05)
+            t = self.orch.wait(step(sid), timeout=900)      # 超时抛 TimeoutError，不再静默返回未完成的推演
             if t['status'] == 'failed':
                 raise RuntimeError(t['error'])
         return self.get(sid)

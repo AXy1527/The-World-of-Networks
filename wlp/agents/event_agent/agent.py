@@ -111,6 +111,8 @@ class EventAgent:
             r = o['result']
             drop = [c for c in r['roadmap_chains'] if c['rating_drop'] > 0]
             s = P.signal(o['signal_ref']['id'])
+            if not s:          # 事件已退出中枢（过窗或撤回），它当时的推演结果仍在假设区，但不再作为当前监测发现
+                continue
             out.append(dict(kind='shock_watch', object=f"C:{o['request']['concept']}", outcome=o['id'], title=f"{s['event']['title']}：波及 {r['impact_count']} 个产品，最大影响强度 {r['max_peak']}",
                             detail='；'.join(f"{c['chain']} {c['rating_now']}→{c['rating_after']}" for c in drop) or '没有链降档', signals=[s['id']], level=level_of(r['max_peak'])))
         for s in sigs:
@@ -144,3 +146,32 @@ class EventAgent:
                                       condition=dict(node_code_prefix=a['l4'], event_types=['产能变化', '交付', '价格调整', '安全事故']),
                                       source=dict(outcome=o['id'], outcome_digest=o['digest'], concept=h['concept'], mapping_status=a['status'])))
         return dict(version='alerts_wlp_v0.1', note='由网链世界平台推演生成，默认 enabled: false；人工确认后再合入态势感知 configs/alerts/rules.yaml。', rules=rules)
+
+
+# ---------------------------------------------------------------- 作为编排层任务运行
+def scan_task(platform, as_of: str | None = None, sync: bool = False) -> str:
+    """一次完整的事件扫描：按时间窗扫描底座原库 → 提案 → 中枢准入 / 退出 → 派生情景并推演 → 更新监测发现。
+    异步执行，进度与日志在编排层（ag_task / ag_log，ref = 'event_agent'）"""
+    O, ref = platform.orch, 'event_agent'
+    tid = O.task_new(EventAgent.name, ref, 'scan')
+
+    def job():
+        P = platform
+        O.progress(tid, 5, '扫描底座原库')
+        O.log(ref, EventAgent.name, 'scan', '开始扫描', dict(as_of=as_of or P.events.as_of))
+        sw = P.events.sweep(as_of, process=False)
+        O.progress(tid, 40, f"准入 {sw['entered']} · 退出 {sw['left']} · 保留 {sw['kept']}")
+        O.log(ref, EventAgent.name, 'admit', '中枢准入 / 退出', sw)
+        todo = [e['id'] for e in P.events.all() if not P.scenario_of(e['id'])]
+        P.prefetch_extract(todo)
+        n_out = 0
+        for i, eid in enumerate(todo):
+            n_out += bool(P.process(eid)['outcome'])
+            O.progress(tid, 40 + int(50 * (i + 1) / max(len(todo), 1)), f'派生情景 {i + 1}/{len(todo)}')
+        fs = P.event_agent.compute_findings()
+        res = dict(sweep=sw, new_scenarios=len(todo), new_outcomes=n_out, findings=dict(Counter(f['kind'] for f in fs)))
+        O.log(ref, EventAgent.name, 'findings', '更新监测发现', res['findings'])
+        O.progress(tid, 100, f"完成：中枢事件 {sw['members']} 条，新派生情景 {len(todo)}，新推演 {n_out}", 'completed', result=res)
+        return res
+    O.spawn(tid, job, sync=sync)
+    return tid

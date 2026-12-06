@@ -4,3 +4,5 @@ data/world.db-*
 __pycache__/
 *.pyc
 .DS_Store
+data/orchestration.db
+data/*.orch.db

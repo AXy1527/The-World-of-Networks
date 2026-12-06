@@ -13,6 +13,11 @@
 对象
   GET  /api/world · /api/nodes/<code>（含跨源事件）· /api/concepts · /api/ontology
   GET  /api/hub/model                 本体中枢模型层：分区、事件类型 → 情景小类、参数登记、统一行动目录、函数登记
+编排层（智能体、任务、日志）
+  GET  /api/agents                    智能体概览：读写中枢的什么、工作记忆规模、最近任务
+  GET  /api/agents/tasks/<tid> · /api/agents/logs/<ref>?from=N
+  GET  /api/agents/event_agent/perception/<事件编号>   事件智能体的识别过程（候选得分、命中词）—— 不在中枢
+  POST /api/agents/event_agent/scan {as_of?}          事件扫描（异步任务）：扫描原库 → 提案 → 中枢准入 → 派生情景 → 监测发现
 推演
   POST /api/simulate {concept, engine, magnitude, duration, polarity, subject?, save?}
   GET  /api/outcomes · /api/outcomes/<id> · POST /api/outcomes/<id>/replay
@@ -320,6 +325,30 @@ class App:
             s['graph'] = dict(nodes=r.get('nodes') or {}, edges=r.get('edges') or [], hits=r.get('hits') or [], source=o['request']['concept'])
         return s
 
+    # ------------------------------------------------ 编排层：智能体与任务
+    def agents(self, q):
+        """编排层概览：各智能体读写中枢的什么、工作记忆规模、最近任务"""
+        con = self.p.con
+        cnt = lambda sql: con.execute(sql).fetchone()[0]
+        A = [
+            dict(key='event_agent', name='产业事件智能体', reads='底座原库 · 事件模型 · 世界对象', writes='事件提案 → 中枢准入（event / event_concern）· 情景草稿',
+                 memory=dict(perception=cnt('SELECT COUNT(*) FROM ag_perception'), findings=cnt('SELECT COUNT(*) FROM ag_finding')), code='wlp/agents/event_agent/'),
+            dict(key='impact', name='推演智能体', reads='情景 · 依赖图 · 链与项目', writes='影响推演结果（sim_run kind=impact）',
+                 memory=dict(), count=cnt("SELECT COUNT(*) FROM sim_run WHERE kind='impact'"), code='wlp/hub/sim/ · wlp/platform.py'),
+            dict(key='swarm', name='主体智能体群', reads='影响推演结果 · 企业挂接 · 行动目录', writes='多主体推演结果与采取的行动（sim_run kind=swarm）',
+                 memory=dict(sims=cnt('SELECT COUNT(*) FROM ag_swarm')), count=cnt("SELECT COUNT(*) FROM sim_run WHERE kind='swarm'"), code='wlp/agents/swarm/'),
+            dict(key='planner', name='策划智能体', reads='链图 · 项目 · 推演结果', writes='方案（plan_record）', memory=dict(), count=cnt('SELECT COUNT(*) FROM plan_record'), code='wlp/agents/planner.py · wlp/hub/plan.py'),
+            dict(key='brief', name='报告 / 解读智能体', reads='推演结果 · 事件 · 方案', writes='不写中枢（只读）', memory=dict(), code='wlp/agents/brief.py · wlp/agents/swarm/agents.py'),
+        ]
+        return dict(agents=A, llm=dict(calls=cnt('SELECT COUNT(*) FROM llm_call')),
+                    tasks=self.p.orch.tasks(limit=20))
+
+    def perception(self, eid):
+        r = self.p.con.execute('SELECT doc, at FROM ag_perception WHERE event_id=?', (eid,)).fetchone()
+        if not r:
+            raise KeyError(eid)
+        return dict(event_id=eid, at=r['at'], perception=json.loads(r['doc']), concerns=self.p.events.concerns(eid))
+
     # ------------------------------------------------ 治理
     def identity(self, q):
         rel = (q.get('relation') or ['concept_anchor'])[0]
@@ -396,6 +425,14 @@ class App:
             if path == '/api/concepts': return self.concepts(q)
             if path == '/api/ontology': return self.ontology(q)
             if path == '/api/hub/model': return self.hub_model(q)
+            if path == '/api/agents': return self.agents(q)
+            if (x := m(r'/api/agents/tasks/([\w-]+)')):
+                t = P.orch.task(x.group(1))
+                if not t:
+                    raise KeyError(x.group(1))
+                return t
+            if (x := m(r'/api/agents/logs/([\w.-]+)')): return P.orch.logs(x.group(1), int(q['from'][0]) if q.get('from') else 0)
+            if (x := m(r'/api/agents/event_agent/perception/([^/]+)')): return self.perception(unquote(x.group(1)))
             if path == '/api/health': return dict(ok=True, world=P.W.version)
             if path == '/api/llm': return P.llm.info()
             if path == '/api/swarm': return self.swarm.list(q['outcome'][0] if q.get('outcome') else None)
@@ -453,6 +490,9 @@ class App:
             if path == '/api/plans': return self.plan_save(body)
             if path == '/api/identity/decide': return self.decide(body)
             if path == '/api/run': return P.run_corpus()
+            if path == '/api/agents/event_agent/scan':
+                from wlp.agents.event_agent.agent import scan_task
+                return dict(task_id=scan_task(P, body.get('as_of')))
         raise KeyError(path)
 
 

@@ -58,6 +58,16 @@ CASES = [('D0605', 'supply_cut', 0.75, 3, -1), ('D0604', 'supply_cut', 0.5, 6, -
 
 
 # ======================================================== 一、等价性
+def _copy_db():
+    """测试用临时库：中枢库 + 编排库一起复制（编排库与中枢库分开存放）"""
+    from wlp.util import orch_path
+    tmp = Path(tempfile.mkdtemp()) / 'w.db'
+    shutil.copy(store.DB_PATH, tmp)
+    if orch_path(store.DB_PATH).exists():
+        shutil.copy(orch_path(store.DB_PATH), orch_path(tmp))
+    return tmp
+
+
 @case('等价性 · 推演引擎：10 个情景（6 类引擎）与推演侧参考实现逐字段一致')
 def _():
     if not REF_SIM.exists():
@@ -281,8 +291,7 @@ def _():
 
 @case('治理：增量合入与全量重建得到同一对照（版本一致）；确认 / 驳回 / 撤销都改变或恢复版本')
 def _():
-    tmp = Path(tempfile.mkdtemp()) / 'w.db'
-    shutil.copy(store.DB_PATH, tmp)
+    tmp = _copy_db()
     con = store.connect(tmp)
     v0 = store.crosswalk_version(con)
     tgt = lambda cid: con.execute("SELECT to_id FROM identity WHERE relation='concept_anchor' AND from_id=? AND rank=0", ('C:' + cid,)).fetchone()['to_id']
@@ -333,8 +342,11 @@ def _():
 
 @case('中枢分区：库里每张表都登记了所属层；假设区写入事实区被拒绝；事件属性与 concerns 在事实区，识别过程在事件智能体记忆；信号可由两者逐字重组')
 def _():
-    tabs = {r['name'] for r in P.con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    main = {r['name'] for r in P.con.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
+    orch = {r['name'] for r in P.con.execute("SELECT name FROM orch.sqlite_master WHERE type='table'")}
+    tabs = main | orch
     assert tabs <= set(store.TABLE_ZONE), f'未登记分区的表：{tabs - set(store.TABLE_ZONE)}'
+    assert orch == set(store.ZONES['agents']) and not main & orch, f'编排层应在独立的 orchestration 库：main∩orch={main & orch}'
     assert not {'signal', 'outcome', 'finding', 'onto_event', 'swarm_sim'} & tabs, '旧运行时表应已迁移'
     for sql in ("UPDATE identity SET status='x' WHERE 0", 'DELETE FROM event WHERE 0', "INSERT INTO concept(id) VALUES('x')"):
         try:
@@ -353,7 +365,7 @@ def _():
     rec = P.base.get('awareness.clusters', 'evc-demo-reducer-halt-001')
     direct = P.event_agent.perceive('awareness.clusters', rec, e['admitted_at'])
     assert direct == P.signal(e['id']), '中枢事件 + 智能体记忆重组的信号应与感知直接产出逐字一致'
-    return f"{len(tabs)} 张表：" + ' · '.join(f"{z} {sum(1 for t in tabs if store.TABLE_ZONE[t] == z)}" for z in store.ZONES)
+    return f"{len(tabs)} 张表（中枢库 {len(main)} · 编排库 {len(orch)}）：" + ' · '.join(f"{z} {sum(1 for t in tabs if store.TABLE_ZONE[t] == z)}" for z in store.ZONES)
 
 
 @case('本体：事件词表 24 类在产业事件本体中全部有定义；simulable 取值是字符串')
@@ -423,8 +435,7 @@ def _():
 @case('大模型 · 事件抽取：引用对不上原文的字段被丢弃；规则抽不到的方向、强度、持续期由模型补上；规则已有的动作词方向不被覆盖；结果缓存')
 def _():
     from wlp.agents.llm import Client
-    tmp = Path(tempfile.mkdtemp()) / 'w.db'
-    shutil.copy(store.DB_PATH, tmp)
+    tmp = _copy_db()
     Q = Platform(tmp)
     stub, seen = _stub_factory()
     Q.llm = Client(Q.con, stub)
@@ -482,8 +493,7 @@ def _():
 # ======================================================== 五、多主体推演（参考 MiroFish 五步流水线）
 def _swarm_tmp():
     from wlp.agents.swarm.manager import SwarmManager
-    tmp = Path(tempfile.mkdtemp()) / 'w.db'
-    shutil.copy(store.DB_PATH, tmp)
+    tmp = _copy_db()
     Q = Platform(tmp)
     return Q, SwarmManager(Q)
 
@@ -613,6 +623,26 @@ def _():
         assert all('伪造' not in x['result'] for x in sec['trace'])
     assert M.get(s['id'])['report_status'] == 'completed'
     return f"{len(rep['sections'])} 章，每章工具 {[x['tool_calls'] for x in rep['sections']]}"
+
+
+@case('产业事件智能体：扫描作为编排层任务异步运行（扫描原库 → 提案 → 中枢准入 → 派生情景），结果与批处理一致；进度与日志在编排层')
+def _():
+    from wlp.agents.event_agent.agent import scan_task
+    Q = Platform(_copy_db())
+    for t in ('scenario', 'event_concern', 'event'):
+        Q.con.execute(f'DELETE FROM {t}')
+    Q.con.execute("DELETE FROM sim_run WHERE origin='signal'")
+    Q.con.commit()
+    t = Q.orch.wait(scan_task(Q, None), timeout=600)
+    assert t['status'] == 'completed', t
+    ids = sorted(e['id'] for e in Q.events.all())
+    want = sorted('EV-' + r['id'] for src in Q.events.sources.values() for r in src.records('check') if Q.events.recent(r))
+    assert ids == want, f'扫描得到的中枢事件应等于时间窗内的原库事件：多 {set(ids) - set(want)} 少 {set(want) - set(ids)}'
+    assert all(Q.scenario_of(i) for i in ids), '每条中枢事件都应派生情景'
+    lg = Q.orch.logs('event_agent')
+    assert [x['stage'] for x in lg][:2] == ['scan', 'admit'] and lg[-1]['stage'] == 'findings'
+    r = t['result']
+    return f"中枢事件 {r['sweep']['members']} · 新派生情景 {r['new_scenarios']} · 新推演 {r['new_outcomes']} · 日志 {len(lg)} 条"
 
 
 @case('中枢假设区：多主体推演完成后结果摘要写入 sim_run（kind=swarm），评估的影响推演、采取的行动（映射到中枢行动类型）可追溯；逐期日志留在编排层')

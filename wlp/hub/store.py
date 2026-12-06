@@ -1,4 +1,7 @@
-"""store.py —— 世界库（SQLite）：按三层分区存储（逻辑分层，同一个库文件）
+"""store.py —— 世界库（SQLite）：按三层分区存储，两个库文件
+
+  data/world.db          本体中枢（事实区 + 假设区）与数据底座登记
+  data/orchestration.db  群体智能编排层（ATTACH AS orch）：表名不带前缀也能查到，SQLite 按 main → orch 顺序解析
 
   本体中枢 · 事实区   世界对象、关系、身份对照与治理决定、已准入的产业事件与其涉及的对象
   本体中枢 · 假设区   情景、推演结果（影响 / 多主体）、方案 —— 只引用事实区，写入经 guard_hypothesis 校验
@@ -14,7 +17,7 @@ import sqlite3
 from collections import defaultdict
 from functools import cached_property
 
-from wlp.util import DB_PATH, SEED_PATH, canon, sha16_bytes
+from wlp.util import DB_PATH, SEED_PATH, canon, orch_path, sha16_bytes
 
 DDL = """
 -- ======================== 本体中枢 · 事实区（fact）：世界对象与关系。只有「本体构建（import）」「事件准入」「治理确认」能写
@@ -48,17 +51,26 @@ CREATE TABLE IF NOT EXISTS source (name TEXT PRIMARY KEY, path TEXT, sha16 TEXT,
 CREATE TABLE IF NOT EXISTS inbox (id TEXT PRIMARY KEY, doc TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS source_access (at TEXT, source TEXT, op TEXT, records INTEGER);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
--- ======================== 群体智能编排层（agents）：智能体工作记忆、任务、日志、模型网关缓存
-CREATE TABLE IF NOT EXISTS ag_perception (event_id TEXT PRIMARY KEY, doc TEXT, at TEXT);          -- 产业事件智能体：识别过程（候选打分、命中词、企业角色）
-CREATE TABLE IF NOT EXISTS ag_finding (id TEXT PRIMARY KEY, kind TEXT, doc TEXT);                 -- 产业事件智能体：监测发现与预警（可重算）
-CREATE TABLE IF NOT EXISTS ag_swarm (id TEXT PRIMARY KEY, sim_run_id TEXT, status TEXT, report_status TEXT, policy TEXT, doc TEXT, created_at TEXT, updated_at TEXT);   -- 主体智能体群：环境、逐期记录、报告、对话
-CREATE TABLE IF NOT EXISTS ag_task (id TEXT PRIMARY KEY, agent TEXT, ref TEXT, kind TEXT, status TEXT, progress INTEGER, message TEXT, error TEXT, result TEXT, created_at TEXT, updated_at TEXT);
-CREATE TABLE IF NOT EXISTS ag_log (ref TEXT, seq INTEGER, at TEXT, agent TEXT, stage TEXT, action TEXT, details TEXT);
-CREATE INDEX IF NOT EXISTS ix_ag_log ON ag_log(ref, seq);
 CREATE INDEX IF NOT EXISTS ix_product_node ON product(node_code);
 CREATE INDEX IF NOT EXISTS ix_product_firm ON product(enterprise_code);
 CREATE INDEX IF NOT EXISTS ix_identity_from ON identity(relation, from_id);
 """
+
+
+# 编排层（orch 库）：智能体工作记忆、任务、日志、模型网关缓存
+DDL_ORCH = """
+-- ======================== 群体智能编排层（agents）：智能体工作记忆、任务、日志、模型网关缓存
+CREATE TABLE IF NOT EXISTS orch.ag_perception (event_id TEXT PRIMARY KEY, doc TEXT, at TEXT);          -- 产业事件智能体：识别过程（候选打分、命中词、企业角色）
+CREATE TABLE IF NOT EXISTS orch.ag_finding (id TEXT PRIMARY KEY, kind TEXT, doc TEXT);                 -- 产业事件智能体：监测发现与预警（可重算）
+CREATE TABLE IF NOT EXISTS orch.ag_swarm (id TEXT PRIMARY KEY, sim_run_id TEXT, status TEXT, report_status TEXT, policy TEXT, doc TEXT, created_at TEXT, updated_at TEXT);   -- 主体智能体群：环境、逐期记录、报告、对话
+CREATE TABLE IF NOT EXISTS orch.ag_task (id TEXT PRIMARY KEY, agent TEXT, ref TEXT, kind TEXT, status TEXT, progress INTEGER, message TEXT, error TEXT, result TEXT, created_at TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS orch.ag_log (ref TEXT, seq INTEGER, at TEXT, agent TEXT, stage TEXT, action TEXT, details TEXT);
+CREATE INDEX IF NOT EXISTS orch.ix_ag_log ON ag_log(ref, seq);
+CREATE TABLE IF NOT EXISTS orch.llm_call (key TEXT, purpose TEXT, model TEXT, at TEXT, ms INTEGER, ok INTEGER, usage TEXT, request TEXT, response TEXT);
+CREATE INDEX IF NOT EXISTS orch.ix_llm_key ON llm_call(key);
+"""
+
+ORCH_TABLES = ('ag_perception', 'ag_finding', 'ag_swarm', 'ag_task', 'ag_log', 'llm_call')
 
 
 def connect(path=None) -> sqlite3.Connection:
@@ -70,6 +82,7 @@ def connect(path=None) -> sqlite3.Connection:
         shutil.copy(SEED_PATH, p)
     con = sqlite3.connect(p, check_same_thread=False)
     con.row_factory = sqlite3.Row
+    con.execute('ATTACH DATABASE ? AS orch', (str(orch_path(p)),))
     cols = [r[1] for r in con.execute("PRAGMA table_info(identity)")]
     if cols and 'ord' not in cols:      # 迁移：v0.1 早期库没有 ord 列；对照表可由 import / rebuild 重建
         con.execute('DROP TABLE identity')
@@ -77,7 +90,7 @@ def connect(path=None) -> sqlite3.Connection:
         con.execute(f'DROP TABLE IF EXISTS {t}')
     # 迁移：三层架构前的运行时表（信号 / 结论 / 发现 / 多主体）。都是运行时数据，丢弃后由 `python -m wlp reset` 重建
     legacy = ('signal', 'outcome', 'finding', 'onto_event', 'swarm_sim', 'swarm_task', 'swarm_log')
-    have = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    have = {r[0] for r in con.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
     if have & set(legacy):
         for t in legacy:
             con.execute(f'DROP TABLE IF EXISTS {t}')
@@ -85,6 +98,15 @@ def connect(path=None) -> sqlite3.Connection:
             con.execute('DROP TABLE scenario')
         meta_set(con, 'needs_reset', True)
     con.executescript(DDL)
+    con.executescript(DDL_ORCH)
+    # 迁移：拆库前编排层表在中枢库里 → 搬到 orch 库后删除（中枢库里只剩事实区、假设区与底座）
+    main_has = {r[0] for r in con.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
+    for t in ORCH_TABLES:
+        if t in main_has:
+            if not con.execute(f'SELECT 1 FROM orch.{t} LIMIT 1').fetchone():
+                con.execute(f'INSERT INTO orch.{t} SELECT * FROM main.{t}')
+            con.execute(f'DROP TABLE main.{t}')
+    con.commit()
     return con
 
 

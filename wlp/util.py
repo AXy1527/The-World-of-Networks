@@ -12,8 +12,15 @@ import os
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / 'config'
 DATA = ROOT / 'data'
-DB_PATH = DATA / 'world.db'          # 运行时库（含信号、情景、结论，gitignore）
-SEED_PATH = DATA / 'world_seed.db'   # 仓库自带的静态世界快照：platform 首次连接时自动复制成 DB_PATH
+DB_PATH = DATA / 'world.db'          # 本体中枢库（事实区 + 假设区）与数据底座登记（gitignore）
+SEED_PATH = DATA / 'world_seed.db'
+
+
+def orch_path(db_path):
+    """编排层库与中枢库同目录：world.db → orchestration.db；任意 x.db → x.orch.db（测试用临时库各自独立）"""
+    from pathlib import Path
+    db_path = Path(db_path)
+    return db_path.with_name('orchestration.db') if db_path.name == 'world.db' else db_path.with_suffix('.orch.db')   # 仓库自带的静态世界快照：platform 首次连接时自动复制成 DB_PATH
 SOURCES_ROOT = Path(os.environ.get('WLP_SOURCES_ROOT') or ROOT)   # 数据源根目录，默认项目根（仓库自带 data/sources/）
 
 
