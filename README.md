@@ -105,7 +105,7 @@ wlp/
   reason/          extract（事件抽取）· planner_agent（策划智能体）· brief（解读与简报）
   swarm/           多主体推演：env（环境搭建）· runner（逐期推演）· analysis（事实与工具）· agents（决策 / 报告 / 访谈）· manager（生命周期）
   platform.py      服务编排；api.py HTTP（标准库）
-web/      index.html · app.css · app.js（只调 /api）
+web/      index.html · app.css · app.js（只调 /api）· graph.js（推演图谱，原生 SVG）
 ```
 
 ## 与参考实现的等价性
