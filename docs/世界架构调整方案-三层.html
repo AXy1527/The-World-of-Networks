@@ -84,7 +84,7 @@ pre .c{color:#7fa4ad}
   <div class="kicker">网链世界平台 · 架构调整方案</div>
   <h1>数据底座 · 本体中枢 · 群体智能编排层</h1>
   <p>按三层重新划分感知与推演：哪些信息进入本体中枢，哪些留在产业事件智能体里，事件与情景如何在本体里建模，以及现有代码需要做哪些调整。</p>
-  <div class="meta"><span>v0.1 方案稿 · 待确认</span><span>2026-12-06</span><span>基准：网链世界模型设计-1127</span><span>对照代码：wanglian_platform @ b3341d1</span></div>
+  <div class="meta"><span>v0.2 · 已实施</span><span>2026-12-06</span><span>基准：网链世界模型设计-1127</span><span>对照代码：wanglian_platform @ b3341d1</span></div>
 </header>
 
 <nav>
@@ -98,7 +98,7 @@ pre .c{color:#7fa4ad}
   <a href="#s6">6 现有资产归位</a>
   <a href="#s7">7 需要做的调整</a>
   <a href="#s8">8 分阶段实施</a>
-  <a href="#s9">9 待你确认</a>
+  <a href="#s9">9 决定与实施结果</a>
 </nav>
 
 <main>
@@ -381,17 +381,32 @@ pre .c{color:#7fa4ad}
 </section>
 
 <section id="s9">
-  <h2><span class="no">09</span>待你确认</h2>
+  <h2><span class="no">09</span>决定与实施结果</h2>
   <div class="card">
-  <ol>
-    <li><b>推演结果放哪</b>：我建议影响推演和多主体推演的<b>结果摘要</b>进中枢假设区（便于策划叠加、报告引用、过期判定），逐期动作日志和对话留在编排层。还是你希望结果整体留在编排层，中枢只放情景？</li>
-    <li><b>假设区与事实区的边界</b>：我建议假设区只能引用、不能改事实区。是否需要「推演结论被采纳后转为事实」这条路（比如被确认的预测）？</li>
-    <li><b>监测发现与预警</b>：我建议留在产业事件智能体（可重算）。如果预警需要人工确认后正式发布、被其他模块引用，就把「已发布预警」作为中枢对象。</li>
-    <li><b>是否拆库</b>：拆成中枢库和编排库更清楚，但改动面较大（P2）。也可以先只做逻辑分层（表名前缀 + 写入限制），以后再拆。</li>
-    <li><b>实施顺序</b>：是否按 P1 → P5 推进，还是先做某一层（比如先把产业事件智能体收拢出来）？</li>
-  </ol>
+  <table>
+    <thead><tr><th style="width:170px">问题</th><th>决定（2026-12-06）</th></tr></thead>
+    <tbody>
+      <tr><td>推演结果放哪</td><td>结果摘要进中枢假设区（<code>sim_run</code>，kind = impact / swarm，含 <code>took_action</code>）；逐期日志、主体人设与对话留在编排层（<code>ag_swarm</code> · <code>ag_log</code>）</td></tr>
+      <tr><td>推演结论转事实</td><td>暂不开放。假设区只引用、不修改事实区，事实区只经本体构建、事件准入、治理确认改变</td></tr>
+      <tr><td>监测发现与预警</td><td>留在产业事件智能体（<code>ag_finding</code>，可重算）</td></tr>
+      <tr><td>是否拆库</td><td>拆：<code>data/world.db</code>（中枢 + 底座登记）与 <code>data/orchestration.db</code>（编排层，ATTACH 挂载，表名不变）；旧库自动迁移</td></tr>
+      <tr><td>实施顺序</td><td>P1 → P5 依次完成</td></tr>
+    </tbody>
+  </table>
+  <h3>实施结果</h3>
+  <table>
+    <thead><tr><th style="width:70px">阶段</th><th>做了什么</th></tr></thead>
+    <tbody>
+      <tr><td><b>P1</b></td><td>代码按三层重组为 <code>wlp/base · wlp/hub · wlp/agents</code>；事件本体并入 <code>world_schema v0.2</code>（事实 / 模型 / 假设分区，EventType · ScenarioType · ParamDef · Event · Scenario · SimRun · Plan，新增 is_a · maps_to · derived_from · acts_on · evaluates · overlaid_on · took_action）；函数登记改为平台实现并自动检查可定位；参数集中登记（含所有者与校准状态）；统一行动目录（链见 12 类 + 企业经营行动，多主体动作逐一映射）</td></tr>
+      <tr><td><b>P2</b></td><td>事件提升为一等对象（<code>event</code> + <code>event_concern</code>），识别过程留在智能体记忆（<code>ag_perception</code>），二者可逐字重组出原信号；<code>sim_run</code> 统一影响 / 多主体结果；假设区写入保护（写事实区抛 ZoneViolation）；编排层拆为独立库；快照只含事实区</td></tr>
+      <tr><td><b>P3</b></td><td>感知收拢为产业事件智能体（识别、抽取、提案、监测预警）；准入、退出、引用保护由中枢执行；事件扫描作为编排层异步任务运行，结果与批处理一致</td></tr>
+      <tr><td><b>P4</b></td><td>任务与日志从多主体推演抽出为公共编排机制；工作流 情景 → 影响推演 → 多主体推演 → 策划叠加 →（报告），每一步产物都是中枢对象并引用上一步</td></tr>
+      <tr><td><b>P5</b></td><td>侧栏按三层分组；新增「本体中枢 · 中枢总览」与「智能体工作台」；单元测试 34 项、端到端 29 项全部通过</td></tr>
+    </tbody>
+  </table>
+  <p class="small">工作流跑减速器停产案例：情景 SCN-evc-demo-reducer-halt-001 → 影响推演 OUT-evc-demo-reducer-halt-001（机器人一体化关节模组产业链 领先 → 较强）→ 多主体推演（41 个动作，省内主体累计冲击降 38.8%）→ 方案对比：叠加冲击后按原清单推进 2029 年回到领先、2030 达标概率 100%，不行动停在较强、达标概率 0%。</p>
   </div>
-  <div class="footer">网链世界平台 · 架构调整方案 v0.1 · 现状数字取自当前 data/world.db 与 config/（2026-12-06）· 方案确认后再改代码</div>
+  <div class="footer">网链世界平台 · 架构调整方案 v0.2（已实施）· 2026-12-06</div>
 </section>
 </main>
 </div>

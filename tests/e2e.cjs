@@ -147,6 +147,19 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
       !!kg && kg.nodes >= 10 && kg.links >= 10 && kg.agents >= 5 && kg.lit >= 1 && kg.svgNodes === kg.nodes + kg.agents, JSON.stringify(kg));
   }
 
+  // ---------------- F 三层架构：本体中枢总览 · 智能体工作台工作流
+  {
+    await p.click('#nav a[data-v="hub"]'); await settle();
+    const hz = await p.evaluate(() => ({ zones: document.querySelectorAll('.hz').length, objs: document.querySelectorAll('.hz-o').length, text: document.querySelector('#main').innerText }));
+    ok('F1 中枢总览：事实区 / 模型层 / 假设区三栏，参数登记、行动目录、函数登记可见', hz.zones === 3 && hz.objs >= 12 && hz.text.includes('参数登记') && hz.text.includes('统一行动目录') && hz.text.includes('全部可定位'), `${hz.zones} 区 ${hz.objs} 类对象`);
+    await p.click('#nav a[data-v="agents"]'); await settle();
+    await p.selectOption('#wfEv', 'EV-evc-demo-reducer-halt-001');
+    await p.click('[data-wf-run]');
+    await p.waitForFunction(() => document.querySelector('#main').innerText.includes('工作流 WF-') && !!document.querySelector('.adv'), null, { timeout: 300000 }).catch(() => {});
+    const wf = await p.evaluate(() => { const t = document.querySelector('#main').innerText; return { scn: /SCN-evc-demo-reducer-halt-001/.test(t), out: /OUT-evc-demo-reducer-halt-001/.test(t), swm: /SWM-[0-9a-f]+/.test(t), pln: /PLN-[0-9a-f]+/.test(t), plan: (document.querySelector('.adv') || {}).innerText || '' }; });
+    ok('F2 工作流：一条事件跑出 情景 → 影响推演 → 多主体推演 → 方案，方案对比显示原清单 vs 不行动', wf.scn && wf.out && wf.swm && wf.pln && wf.plan.includes('不行动'), wf.plan.slice(0, 60));
+  }
+
   ok('全程无脚本错误', errs.length === 0, errs.slice(0, 3).join(' | '));
   await b.close();
   for (const [n, c, i] of res) console.log((c ? '✓ ' : '✗ ') + n + (i ? '  [' + i + ']' : ''));

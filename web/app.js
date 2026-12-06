@@ -472,6 +472,76 @@
           <td class="sm">${t.subtype ? esc(t.subtype + ' ' + ((O.subtypes[t.subtype] || {}).label || '')) : '—'}</td><td class="xs ink2">${Object.entries(t.cues).map(([k, v]) => esc(k) + '：' + esc(v.slice(0, 4).join('、'))).join('<br>') || '—'}</td><td class="xs muted">${esc(t.reason)}</td></tr>`).join('')}</table></div>`;
   }
 
+  /* =================================================================== 本体中枢总览 */
+  const ZONE_CN = { fact: ['事实区', 'F / C / I · 世界对象、关系、已准入事件；只经本体构建、事件准入、治理确认写入', '#1E5D69'],
+    model: ['模型层', '事件类型、情景小类、参数定义、行动目录 —— 事件与情景在这里建模', '#6A43B0'],
+    hypothesis: ['假设区', 'H · 情景、推演结果、方案；只引用事实区，不能修改事实区', '#B4772A'] };
+  async function vHub() {
+    const [M, A] = await Promise.all([cache('hubModel', () => api('/hub/model')), api('/agents')]);
+    const ps = Object.entries(M.params), cal = ps.filter(([, v]) => v.calibrated).length;
+    const owners = {}; ps.forEach(([k, v]) => (owners[v.owner] = owners[v.owner] || []).push([k, v]));
+    const OWN = { event_to_scenario: '事件 → 情景', impact: '影响推演', swarm: '多主体推演', plan: '项目策划' };
+    return head('#6A43B0', '本体中枢', '本体中枢：世界状态与智能体协作的黑板',
+      '三层架构的中间层。中枢只放「世界状态」：别的智能体要用、需要治理、结论要追溯、丢了不能重算的信息。事实区与假设区分开：推演、策划写假设区，写事实区会被拒绝；智能体之间不直接传数据，只经中枢读写。') +
+      `<div class="hub-zones">${['fact', 'model', 'hypothesis'].map((z) => `<div class="hz" style="--c:${ZONE_CN[z][2]}"><div class="hz-h"><b>${ZONE_CN[z][0]}</b><span>${esc(ZONE_CN[z][1])}</span></div>
+        ${M.zones[z].map((o) => `<div class="hz-o"><b>${esc(o.label)}</b> <span class="mono xs muted">${esc(o.type)}</span><div class="xs ink2">${esc(o.meaning)}</div></div>`).join('')}</div>`).join('')}</div>
+      <div class="grid g2" style="margin-top:16px">
+        <div class="card"><h3>智能体怎样读写中枢<small>编排层 · ${A.agents.length} 个</small></h3><table><thead><tr><th>智能体</th><th>读</th><th>写</th></tr></thead>${A.agents.map((a) =>
+          `<tr><td><b>${esc(a.name)}</b><div class="mono xs muted">${esc(a.code)}</div></td><td class="sm ink2">${esc(a.reads)}</td><td class="sm">${esc(a.writes)}</td></tr>`).join('')}</table></div>
+        <div class="card"><h3>关系类型<small>${Object.keys(M.relations).length}</small></h3><table>${Object.entries(M.relations).map(([k, r]) =>
+          `<tr><td class="mono xs"><b>${esc(k)}</b></td><td class="xs">${esc([].concat(r.frm).join(' / '))} → ${esc([].concat(r.to).join(' / '))}</td><td class="xs muted">${esc(String(r.meaning).slice(0, 40))}</td></tr>`).join('')}</table></div></div>
+      <div class="card"><h3>参数登记<small>${ps.length} 个 · 已校准 ${cal} · 推演结果引用参数版本 ${esc(M.rules_digest)}</small></h3>
+        <div class="grid g2">${Object.entries(owners).map(([o, xs]) => `<div><h4 class="sm" style="margin:6px 0">${esc(OWN[o] || o)}</h4><table>${xs.map(([k, v]) =>
+          `<tr><td class="sm">${esc(v.label)}<div class="mono xs muted">${esc(k)}</div></td><td class="num tn sm">${esc(JSON.stringify(v.value))}</td><td>${v.calibrated ? '<span class="pill ok">已校准</span>' : '<span class="pill neg">' + esc(v.status) + ' 未校准</span>'}</td></tr>`).join('')}</table></div>`).join('')}</div></div>
+      <div class="grid g2"><div class="card"><h3>统一行动目录<small>${M.actions.length} 类 · 主体智能体只能从这里选</small></h3><table><thead><tr><th>行动</th><th>执行主体</th><th>多主体推演中的动作</th></tr></thead>${M.actions.map((a) =>
+          `<tr><td><b class="sm">${esc(a.label)}</b><div class="mono xs muted">${esc(a.key)}</div></td><td class="sm">${a.actor === 'government' ? '政府' : '企业'}${a.kind === 'firm' ? ' · 经营' : ''}</td><td class="xs">${(a.agent_actions || []).map((x) => esc(ACT_CN[x] || x)).join('、') || '<span class="muted">—</span>'}</td></tr>`).join('')}</table></div>
+        <div class="card"><h3>函数登记<small>${Object.keys(M.functions).length} 个 · 实现都在平台代码里${M.function_problems.length ? ' · <b style="color:var(--neg)">' + M.function_problems.length + ' 个找不到实现</b>' : ' · 全部可定位'}</small></h3><table>${Object.entries(M.functions).map(([k, f]) =>
+          `<tr><td class="mono xs"><b>${esc(k)}</b></td><td class="xs">${esc(f.out || f.rule || '')}</td><td class="mono xs muted">${esc(f.impl)}</td></tr>`).join('')}</table></div></div>`;
+  }
+
+  /* =================================================================== 智能体工作台（编排层） */
+  async function vAgents() {
+    await llmInfo();
+    const [A, WF] = await Promise.all([api('/agents'), api('/workflows')]);
+    const rows = (await api('/events?tier=ontology')).rows || [];
+    const sim = rows.filter((r) => r.stop === '已推演').concat(rows.filter((r) => r.stop !== '已推演' && r.subtype && !String(r.stop).startsWith('本体')))
+      .filter((r, i, a) => a.findIndex((x) => x.id === r.id) === i);
+    const tasks = A.tasks.slice(0, 12);
+    return head('#B4772A', '群体智能编排层', '智能体工作台',
+      '编排层负责让智能体干活：任务、工作流、进度与日志、模型调用都在这里；智能体的产物写进本体中枢。工作流把几个智能体串起来——从一条事件出发，依次得到情景、影响推演、多主体推演、受冲击链的方案对比——每一步的产物都是中枢里的对象，下一步只拿编号去中枢读。') +
+      `<div class="card"><h3>工作流：从一条事件跑到底<small>${WF.steps.map((x) => esc(x.agent)).join(' → ')}</small></h3>
+        <div class="wf-steps">${WF.steps.map((x, i) => `<div class="wf-s"><i>${i + 1}</i><b>${esc(x.agent)}</b><span>${esc(x.label)}</span></div>`).join('<span class="wf-ar">→</span>')}</div>
+        <div class="row" style="margin-top:12px"><label class="f">中枢事件<select id="wfEv" style="width:420px">${sim.map((r) => `<option value="${esc(r.id)}" ${r.id === 'EV-evc-demo-reducer-halt-001' ? 'selected' : ''}>${esc(r.title.slice(0, 40))}（${esc(r.subtype || '—')}）</option>`).join('')}</select></label>
+          <label class="ck"><input type="checkbox" id="wfRep" ${(S.cache.llm || {}).configured ? '' : 'disabled'}> 最后生成报告（大模型）</label>
+          <button class="btn sim" data-wf-run="1" style="align-self:end">运行工作流</button></div>
+        <div id="wfTask"></div></div>
+      ${S.wf ? await wfView(S.wf) : ''}
+      <div class="grid g2"><div class="card"><h3>智能体<small>读写中枢 · 工作记忆在编排层</small></h3>${A.agents.map((a) =>
+        `<div class="ag-row"><b>${esc(a.name)}</b><span class="mono xs muted">${esc(a.code)}</span><div class="xs ink2">读：${esc(a.reads)}<br>写：${esc(a.writes)}</div>
+          <div class="xs muted">${Object.entries(a.memory || {}).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}${a.count != null ? ` · 中枢产物 ${a.count}` : ''}</div>${a.key === 'event_agent' ? '<button class="btn sm" data-scan="1">扫描原库</button>' : ''}</div>`).join('')}
+        <div class="muted xs" style="margin-top:8px">模型网关：累计调用 ${A.llm.calls} 次（缓存与审计在编排库 data/orchestration.db）</div></div>
+        <div class="card"><h3>最近任务<small>${tasks.length}</small></h3><table>${tasks.map((t) => `<tr><td class="sm"><b>${esc(t.agent)}</b> · ${esc(t.kind)}<div class="mono xs muted">${esc(t.ref)}</div></td><td class="xs ink2">${esc(t.message)}</td><td><span class="pill ${t.status === 'completed' ? 'ok' : t.status === 'failed' ? 'neg' : 'line'}">${esc(t.status)}</span></td></tr>`).join('') || '<tr><td class="muted">还没有</td></tr>'}</table>
+          ${WF.items.length ? `<h4 class="sm" style="margin:12px 0 4px">工作流</h4>${WF.items.map((w) => `<div class="chain-hit"><div class="nm sm">${esc(w.id)}<div class="muted xs">${esc(w.message)}</div></div><button class="btn sm" data-wf-open="${esc(w.id)}">查看</button></div>`).join('')}` : ''}</div></div>`;
+  }
+  async function wfView(wid) {
+    const w = await api('/workflows/' + wid), st = w.state || {}, pr = st.products || {};
+    const link = (k, v) => k === 'impact' ? `<a data-open-out="${esc(v)}">${esc(v)}</a>` : k === 'swarm' || k === 'report' ? `<a data-sw-open="${esc(v)}" data-v-go="swarm">${esc(v)}</a>` : esc(Array.isArray(v) ? v.join('、') : v);
+    return `<div class="card"><h3>工作流 ${esc(wid)}<small>${esc(w.task.status)} · ${esc(st.event_id || '')}</small></h3>
+      <table><thead><tr><th>步骤</th><th>产物（中枢对象）</th></tr></thead>${(st.steps || []).map((k) => `<tr><td class="sm"><b>${esc(k)}</b></td><td class="sm mono">${pr[k] ? link(k, pr[k]) : '<span class="muted">—</span>'}</td></tr>`).join('')}</table>
+      ${(st.plan_rows || []).map((r) => `<div class="adv"><b>${esc(r.chain)}</b>：冲击后 ${esc(r.rating_now)} → ${esc(r.rating_after)}；2030 达标概率 原清单 <b>${pct(r.p_target.with_projects)}</b> · 不行动 ${pct(r.p_target.no_action)} · 无冲击 ${pct(r.p_target.no_shock)}
+        <small>原清单逐年：${r.years.with_projects.map(([y, g]) => esc(y + ' ' + g)).join(' → ')}；不行动：${r.years.no_action.map(([y, g]) => esc(y + ' ' + g)).join(' → ')}</small></div>`).join('')}
+      ${(st.notes || []).map((n) => `<div class="note" style="margin-top:6px">${esc(n)}</div>`).join('')}
+      <details style="margin-top:8px"><summary class="sm">日志（${w.logs.length}）</summary>${w.logs.map((l) => `<div class="xs"><span class="mono muted">${esc(l.agent)}</span> ${esc(l.action === 'workflow' ? l.stage : l.action)}</div>`).join('')}</details></div>`;
+  }
+  async function pollAgentTask(tid, box) {
+    for (let i = 0; i < 2400; i++) {
+      const t = await api('/agents/tasks/' + tid), e = $(box);
+      if (e) e.innerHTML = `<div class="sw-task"><b>${esc(t.agent)}</b><span class="muted sm">${esc(t.message || '')}</span><div class="bar"><i style="width:${t.progress || 0}%"></i></div><span class="tn sm">${t.progress || 0}%</span></div>`;
+      if (t.status === 'completed' || t.status === 'failed') { if (t.status === 'failed') toast('失败：' + (t.error || '')); return t; }
+      await new Promise((r) => setTimeout(r, i < 20 ? 300 : 900));
+    }
+  }
+
   /* =================================================================== 治理 */
   async function vGovern() {
     const d = await api('/identity?relation=concept_anchor');
@@ -500,7 +570,7 @@
   }
 
   /* =================================================================== 框架 */
-  const VIEWS = { events: vEvents, object: vObject, analyze: vAnalyze, impact: vImpact, swarm: vSwarm, planning: vPlanning, space: vSpace, ontology: vOntology, govern: vGovern, world: vWorld };
+  const VIEWS = { hub: vHub, agents: vAgents, events: vEvents, object: vObject, analyze: vAnalyze, impact: vImpact, swarm: vSwarm, planning: vPlanning, space: vSpace, ontology: vOntology, govern: vGovern, world: vWorld };
   let renderSeq = 0;
   async function render() {
     const my = ++renderSeq;
@@ -552,6 +622,16 @@
     try {
       if (d.v) { if (d.v === 'swarm') { S.sw = null; S.swStep = null; } return go(d.v); }
       if (d.swHome) { S.sw = null; S.swStep = null; return render(); }
+      if (d.wfRun) {
+        t.disabled = true;
+        const steps = ['scenario', 'impact', 'swarm', 'plan'].concat($('#wfRep') && $('#wfRep').checked ? ['report'] : []);
+        const w = await api('/workflows', { event_id: $('#wfEv').value, steps });
+        const r = await pollAgentTask(w.task_id, '#wfTask');
+        S.wf = w.id; S.cache = { llm: S.cache.llm }; if (r && r.status === 'completed') toast('工作流完成'); return render();
+      }
+      if (d.wfOpen) { S.wf = d.wfOpen; return render(); }
+      if (d.scan) { t.disabled = true; const x = await api('/agents/event_agent/scan', {}); await pollAgentTask(x.task_id, '#wfTask'); S.cache = { llm: S.cache.llm }; toast('扫描完成'); return render(); }
+      if (d.vGo === 'swarm' && d.swOpen) { S.view = 'swarm'; history.replaceState(null, '', '#swarm'); S.sw = d.swOpen; S.swStep = null; S.swIv = []; return render(); }
       if (d.swOpen) { S.sw = d.swOpen; S.swStep = null; S.swIv = []; return render(); }
       if (d.swStep) { S.swStep = +d.swStep; return render(); }
       if (d.swNew) {

@@ -1,13 +1,28 @@
-# 网链世界平台（wanglian_platform）v0.2
+# 网链世界平台（wanglian_platform）v0.3
 
 态势感知与推演的独立平台。参照态势感知（zhilian-news-graph）与推演（industrial_agentic_rag_web）的代码重写，运行时不加载两边的任何代码。
 
 平台**不重建完整本体**。大本体世界（产业节点、企业、产品概念、路线图链与项目）只导入推演要用的部分；在它上面建一个**产业事件本体**，作为感知和推演的打通点。
 
+## 三层架构（v0.3）
+
+| 层 | 代码 | 存储 | 放什么 |
+|---|---|---|---|
+| **群体智能编排层** | `wlp/agents/` | `data/orchestration.db` | 产业事件智能体、推演智能体、主体智能体群、策划智能体、报告智能体；任务、工作流、日志、模型网关；智能体工作记忆（识别过程、监测预警、多主体环境与对话） |
+| **本体中枢** | `wlp/hub/` · `config/world_schema.yaml` | `data/world.db` | **事实区**：世界对象、关系、身份对照与治理、已准入的产业事件；**模型层**：事件类型、情景小类、参数登记、统一行动目录、函数登记；**假设区**：情景、推演结果（影响 / 多主体）、方案 |
+| **数据底座** | `wlp/base/` | `data/sources/` + `data/world.db` 的来源登记 | 原始资料只读连接、收件箱、访问审计；本体构建（import）从这里投射世界对象 |
+
+- **进中枢的判据**：别的智能体要用、需要治理、结论要追溯、丢了不能重算 —— 任一为是就进中枢，否则留在产生它的智能体里。
+- **事实区与假设区**：推演、策划只能写假设区（`guard_hypothesis`），写事实区会被拒绝；事实区只经本体构建、事件准入、治理确认改变。
+- **智能体只经中枢协作**：产业事件智能体提交事件提案、中枢准入；推演智能体读情景写结果；主体智能体从中枢行动目录选动作；工作流只在步骤之间传中枢对象编号。
+- 页面：侧栏按三层分组；「本体中枢 · 中枢总览」看分区、参数、行动、函数；「智能体工作台」从一条事件一键跑工作流（情景 → 影响推演 → 多主体推演 → 受冲击链方案对比 →（报告））。
+
+方案与取舍见 [docs/世界架构调整方案-三层.html](./docs/世界架构调整方案-三层.html)。
+
 > **设计文档**：[docs/态势感知与推演结合设计说明.html](./docs/态势感知与推演结合设计说明.html) —— 以《网链世界模型设计（1127）》为基准，讲清态势感知与推演在哪里结合，并详细展开**产业事件本体**（事件库分层、24 类事件 → 12 个情景小类、三段契约与过期判定、完整案例、口径边界）。文档自带样式与图示，用浏览器打开即可。
 
 > **数据已随仓库提供**：`data/world_seed.db` 是静态世界快照（9.5 MB，产业节点 5190、企业 6831、产品概念 224、路线图链 104、项目 1006 与身份对照）；`data/sources/` 是重建世界与事件库所需的源文件（两张 xlsx、链见 / 路线图 / 桥接的纯 JSON、100 条资讯语料）。没有密钥、模型调用缓存和运行时状态。
-> 运行时库 `data/world.db` 不提交（`.gitignore`）：服务第一次连接时自动从快照复制生成。
+> 运行时库 `data/world.db`（中枢）与 `data/orchestration.db`（编排层）不提交（`.gitignore`）：服务第一次连接时自动从快照复制中枢库，编排库自动新建。
 
 ## 两条主线
 
@@ -65,7 +80,7 @@
 
 ```bash
 python -m pip install -r requirements.txt
-python -m wlp run        # 从快照初始化 world.db，并按时间窗把原库新近事件纳入本体、完成推演
+python -m wlp run        # 从快照初始化 world.db，产业事件智能体按时间窗扫描原库 → 中枢准入 → 派生情景并推演
 python -m wlp serve      # http://127.0.0.1:8780/
 ```
 
@@ -85,26 +100,22 @@ python -m wlp serve      # http://127.0.0.1:8780/
 `python -m wlp reset` 可随时恢复演示初始状态（清掉接入的事件、保存的方案、治理决定与结论，重新按时间窗纳入 34 条本体事件）；世界数据与对照不变。端到端测试每次运行前会自动调用它。
 
 改了算法以后，跑这两项测试：
-- `tests/test_platform.py`：单元测试和等价性测试，共 29 项（大模型部分用假模型测试，不发网络请求）。
-- `tests/e2e.cjs`：浏览器端到端测试，共 26 项，需要先启动服务。
+- `tests/test_platform.py`：单元测试和等价性测试，共 34 项（大模型部分用假模型测试，不发网络请求）。
+- `tests/e2e.cjs`：浏览器端到端测试，共 29 项，需要先启动服务。
 
 ## 结构
 
 ```
-data/     world_seed.db（静态世界快照）· sources/（重建世界与事件库的源文件）· samples/
+data/     world_seed.db（事实区静态快照）· world.db（中枢）· orchestration.db（编排层）· sources/（重建世界与事件库的源文件）· samples/
 scripts/  start.sh（常驻启动）· install_launchagent.sh（开机自启）
 config/   world_schema.yaml（本体中枢模型：对象分区 · 关系 · 函数 · 行动 · 事件模型）· event_store.yaml（事件库分层）· event_types.yaml …
 wlp/
-  importer.py      世界数据导入（只读数据文件，不执行外部代码；事件不导入）
-  events.py        产业事件库：原库只读连接、进入 / 退出本体、跨源查询、审计
-  sense/           对象识别（重写 NodeLinker / 订阅词）与信号
-  scenario.py      事件 → 情景（产业事件本体）
-  sim/             影响推演（重写 simulation.js / sim_theory / wse_core）
-  plan.py          项目策划（重写 plan_engine.js）+ 事件冲击叠加
-  llm.py           大模型接入（OpenAI 兼容、JSON 模式、工具调用、缓存与审计、未配置时降级）
-  reason/          extract（事件抽取）· planner_agent（策划智能体）· brief（解读与简报）
-  swarm/           多主体推演：env（环境搭建）· runner（逐期推演）· analysis（事实与工具）· agents（决策 / 报告 / 访谈）· manager（生命周期）
-  platform.py      服务编排；api.py HTTP（标准库）
+  base/            数据底座：sources（原库只读连接、收件箱、访问审计）· importer（本体构建：从源文件投射世界对象）
+  hub/             本体中枢：store（分区存储、假设区写入保护、快照）· model（模型层：事件模型、参数、行动、函数登记）
+                   events（事件准入 / 退出 / 引用保护 / 跨源查询）· scenario（event_to_scenario）· sim/（影响推演）· plan（项目策划）· ontology/（治理）
+  agents/          群体智能编排层：orchestrator（任务、日志）· workflow（工作流）· llm（模型网关）
+                   event_agent/（产业事件智能体：识别、抽取、提案、扫描任务、监测预警）· swarm/（主体智能体群）· planner（策划）· brief（解读）
+  platform.py      三层装配；api.py HTTP（标准库）
 web/      index.html · app.css · app.js（只调 /api）· graph.js（推演图谱，原生 SVG）
 ```
 

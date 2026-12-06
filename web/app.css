@@ -331,3 +331,17 @@ sup.cite { font-size: 10px; color: #7A4FBF; background: #F2ECFB; border-radius: 
 .kg-legend i.ln.sub { border-top: 2px solid #2C7756; }
 .kg-hint { position: absolute; right: 12px; bottom: 14px; background: rgba(252,251,248,.9); padding: 0 4px; }
 @media (max-width: 1280px) { .kg-wrap { grid-template-columns: 1fr; } }
+
+/* ---------- 本体中枢 / 智能体工作台 ---------- */
+.hub-zones { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 14px; }
+.hz { background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--c); border-radius: 14px; padding: 14px 16px; }
+.hz:last-child { border-style: dashed; border-top-style: solid; }
+.hz-h { margin-bottom: 8px; } .hz-h b { font-family: var(--f-display); font-size: 16px; color: var(--c); margin-right: 8px; } .hz-h span { font-size: 12px; color: var(--ink-2); }
+.hz-o { padding: 7px 0; border-top: 1px dashed var(--line-2); font-size: 13px; }
+.wf-steps { display: flex; align-items: stretch; gap: 6px; flex-wrap: wrap; }
+.wf-s { flex: 1; min-width: 140px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--hover); display: flex; flex-direction: column; gap: 2px; }
+.wf-s i { font-style: normal; font-family: var(--f-display); font-weight: 700; color: #B4772A; } .wf-s b { font-size: 13px; } .wf-s span { font-size: 11.5px; color: var(--ink-3); }
+.wf-ar { align-self: center; color: var(--ink-3); }
+.ag-row { padding: 10px 0; border-bottom: 1px dashed var(--line); } .ag-row > b { margin-right: 6px; } .ag-row .btn { margin-top: 6px; }
+label.ck { font-size: 12.5px; color: var(--ink-2); display: inline-flex; gap: 4px; align-items: center; align-self: end; padding-bottom: 6px; }
+@media (max-width: 1200px) { .hub-zones { grid-template-columns: 1fr; } }
