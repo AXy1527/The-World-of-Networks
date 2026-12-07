@@ -1,0 +1,41 @@
+# 生产事件库分层配置：只读连接现有态势感知的 Mongo 资讯库与 Neo4j 事件簇库。
+#
+# 与 event_store.yaml（仓库自带样例）的区别：
+# - awareness.corpus  -> MongoDB crawler_articles（status=INGESTED）
+# - awareness.clusters-> Neo4j EventCluster / EventMention / Episodic
+# - as_of = now       部署时使用实时时间；测试/回溯可用 WLP_AS_OF 覆盖
+#
+# 原库只读：不搬、不改、不复制；每次读取写 source_access 审计。
+# 新近事件进入本体，过窗且未被纳入/引用的事件退出本体（原库记录不受影响）。
+
+as_of: now
+hot_window_days: 120
+
+sources:
+  - key: awareness.corpus
+    label: 态势感知 · 资讯库（Mongo 实时）
+    kind: mongo_articles
+    record: article
+    uri_env: CRAWLER_MONGODB_URI
+    database: graphiti_crawler
+    collection: crawler_articles
+    filter: {status: INGESTED}
+    limit: 5000
+    fields:
+      id: article_id
+      title: title
+      content: content_raw
+      publish_time: publish_time_utc
+      url: canonical_url
+      source: source_name
+    note: 只读连接 crawler_articles；不复制全文，不修改原库；读取记 source_access 审计
+  - key: awareness.clusters
+    label: 态势感知 · 事件簇库（Neo4j 实时）
+    kind: neo4j_clusters
+    record: EventCluster
+    uri_env: NEWS_GRAPH_NEO4J_URI
+    user_env: NEWS_GRAPH_NEO4J_USER
+    password_env: NEWS_GRAPH_NEO4J_PASSWORD
+    since_days: 180
+    limit: 3000
+    note: 只读连接 EventCluster / EventMention / Episodic；不复制，不修改；读取记 source_access 审计

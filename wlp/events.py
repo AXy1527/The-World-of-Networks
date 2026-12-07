@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -40,14 +42,40 @@ class SourceConnector:
 
     def __init__(self, spec: dict, audit):
         self.key, self.label, self.kind, self.record = spec['key'], spec['label'], spec['kind'], spec['record']
-        self.path = SRC_ROOT / spec['path']
+        self.path = SRC_ROOT / spec['path'] if spec.get('path') else None
         self.spec, self.note, self._audit = spec, spec.get('note', ''), audit
-        self._cache, self._lock = (None, None), threading.Lock()
+        self._cache, self._lock = (None, []), threading.RLock()
+        self._cache_at = 0.0
+
+    @property
+    def is_live(self) -> bool:
+        return self.kind in ('mongo_articles', 'neo4j_clusters')
 
     def available(self) -> bool:
-        return self.path.is_file()
+        if self.kind == 'mongo_articles':
+            return bool(os.getenv(str(self.spec.get('uri_env') or 'CRAWLER_MONGODB_URI'), '') or self.spec.get('uri'))
+        if self.kind == 'neo4j_clusters':
+            return bool(
+                os.getenv(str(self.spec.get('uri_env') or 'NEWS_GRAPH_NEO4J_URI'), '')
+                or os.getenv('GRAPHITI_NEWS_NEO4J_URI', '')
+                or os.getenv('NEO4J_URI', '')
+            )
+        return bool(self.path and self.path.is_file())
 
     def _load(self) -> list:
+        if self.is_live:
+            with self._lock:
+                if self._cache[0] is not None and time.monotonic() - self._cache_at < 60:
+                    return self._cache[1]
+            from .live_sources import load_live
+
+            out = load_live(self.kind, self.spec)
+            with self._lock:
+                self._cache = (f'live:{len(out)}', out)
+                self._cache_at = time.monotonic()
+            return out
+        if not self.path:
+            return []
         b = self.path.read_bytes()
         sig = sha16_bytes(b)
         if self._cache[0] == sig:
@@ -70,6 +98,7 @@ class SourceConnector:
                 out.append(dict(id=c['cluster_id'], title=c.get('title') or rep.get('title') or '', content='\n'.join(m.get('content_excerpt') or '' for m in ms[:3]),
                                 publish_time=rep.get('publish_time') or c.get('event_time_start'), url=rep.get('url'), source=rep.get('source'), record='EventCluster', raw=c))
         self._cache = (sig, out)
+        self._cache_at = time.monotonic()
         return out
 
     def records(self, op: str = 'scan', n_hint: int | None = None) -> list:
@@ -86,24 +115,35 @@ class SourceConnector:
         return r
 
     def digest(self) -> str | None:
-        return sha16_bytes(self.path.read_bytes()) if self.available() else None
+        if self.is_live:
+            records = self._load() if self.available() else []
+            return sha16_bytes(','.join(str(r.get('id') or '') for r in records).encode()) if records else None
+        return sha16_bytes(self.path.read_bytes()) if self.path and self.available() else None
 
 
 class EventLibrary:
     def __init__(self, platform):
         self.p = platform
-        self.cfg = load_yaml('event_store.yaml')
+        config_name = os.getenv('WLP_EVENT_STORE_CONFIG') or 'event_store.yaml'
+        self.cfg = load_yaml(config_name)
         self.sources = {s['key']: SourceConnector(s, self._audit) for s in self.cfg['sources']}
         self._hist = {}          # 原库事件即时识别结果（内存，不落库）：(source, id, world) -> 摘要
 
     # ------------------------------------------------------------ 审计与时间窗
     def _audit(self, source: str, op: str, n: int):
-        self.p.con.execute('INSERT INTO source_access(at, source, op, records) VALUES(?,?,?,?)', (datetime.now(timezone.utc).isoformat(timespec='seconds'), source, op, n))
-        self.p.con.commit()
+        # 审计是尽力而为：监测采集高峰时不能因为写锁让事件库只读查询失败
+        try:
+            self.p.con.execute('INSERT INTO source_access(at, source, op, records) VALUES(?,?,?,?)', (datetime.now(timezone.utc).isoformat(timespec='seconds'), source, op, n))
+            self.p.con.commit()
+        except sqlite3.OperationalError:
+            pass
 
     @property
     def as_of(self) -> str:
-        return self.cfg['as_of']
+        raw = os.getenv('WLP_AS_OF') or self.cfg.get('as_of')
+        if not raw or str(raw).strip().lower() == 'now':
+            return datetime.now(timezone.utc).isoformat(timespec='seconds')
+        return str(raw)
 
     def window_start(self, as_of: str | None = None) -> str:
         d = datetime.fromisoformat(as_of or self.as_of) - timedelta(days=int(self.cfg['hot_window_days']))
@@ -272,7 +312,8 @@ class EventLibrary:
         srcs = []
         for key, src in self.sources.items():
             rs = src.records('stats')
-            srcs.append(dict(key=key, label=src.label, kind=src.kind, record=src.record, path=str(src.spec['path']), note=src.note, available=src.available(),
+            srcs.append(dict(key=key, label=src.label, kind=src.kind, record=src.record,
+                             path=str(src.spec.get('path') or f"live:{src.kind}"), note=src.note, available=src.available(),
                              digest=src.digest(), total=len(rs), in_ontology=sum(1 for r in rs if 'SIG-' + r['id'] in mem)))
         inbox = self.p.con.execute('SELECT COUNT(*) c FROM inbox').fetchone()['c']
         audit = [dict(r) for r in self.p.con.execute('SELECT source, op, COUNT(*) n, SUM(records) recs, MAX(at) last FROM source_access GROUP BY source, op ORDER BY source, op')]

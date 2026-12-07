@@ -1,0 +1,16 @@
+.git
+.venv
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.DS_Store
+.env
+.env.*
+config/llm.env
+config/monitor.env
+data/world.db
+data/world.db-*
+data/world.db.bak-*
+oag_key_*.txt
+*.bak-*

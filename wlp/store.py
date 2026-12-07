@@ -54,14 +54,24 @@ def connect(path=None) -> sqlite3.Connection:
         # clone 下来直接可用：以仓库自带的静态世界快照初始化运行时库
         import shutil
         shutil.copy(SEED_PATH, p)
-    con = sqlite3.connect(p, check_same_thread=False)
+    con = sqlite3.connect(p, timeout=30, check_same_thread=False)
     con.row_factory = sqlite3.Row
+    # 监测采集器与 Web 服务会同时读写：WAL + busy_timeout 是必需品。
+    # journal_mode 若因独占锁设置失败，由 monitor init 显式报错；这里不降级。
+    con.execute('PRAGMA busy_timeout=10000')
+    try:
+        con.execute('PRAGMA journal_mode=WAL')
+        con.execute('PRAGMA synchronous=NORMAL')
+    except sqlite3.OperationalError:
+        pass
     cols = [r[1] for r in con.execute("PRAGMA table_info(identity)")]
     if cols and 'ord' not in cols:      # 迁移：v0.1 早期库没有 ord 列；对照表可由 import / rebuild 重建
         con.execute('DROP TABLE identity')
     for t in ('article', 'event_cluster'):      # 迁移：v0.1 把语料复制进库；v0.2 起原库只读连接，不再复制
         con.execute(f'DROP TABLE IF EXISTS {t}')
     con.executescript(DDL)
+    from .monitor import schema as monitor_schema      # 监测库表与 FTS（幂等）
+    monitor_schema.ensure(con)
     return con
 
 

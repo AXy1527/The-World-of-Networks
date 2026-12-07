@@ -26,7 +26,7 @@ from .reason import extract as EX
 from .sense import signal as SG
 from .sense.linker import Linker
 from .store import World, connect, meta_get
-from .util import digest
+from .util import DB_PATH, digest
 
 AT = '2026-12-01T10:00:00+08:00'
 STOPS = [('本体：不可推演', lambda sc, s: sc['mapping']['simulable'] == 'no'),
@@ -46,6 +46,7 @@ level_of = lambda p: next((lv for th, lv in LEVEL if p >= th), 'blue')
 
 class Platform:
     def __init__(self, db=None):
+        self.db_path = db or DB_PATH
         self.con = connect(db)
         self.lock = threading.RLock()
         self.reload()

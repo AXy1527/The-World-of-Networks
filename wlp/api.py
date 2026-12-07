@@ -31,10 +31,13 @@
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import mimetypes
+import os
 import re
+import secrets
 import traceback
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -43,6 +46,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from . import plan as PL
 from . import scenario as SC
 from .llm import LLMError
+from .monitor.auth import AuthError, RateLimited
 from .ontology import governance
 from .reason import brief as BR
 from .reason import planner_agent as PA
@@ -333,9 +337,14 @@ class App:
                     store=self.p.events.stats())
 
     # ------------------------------------------------ 路由
-    def route(self, method, path, q, body):
+    def route(self, method, path, q, body, headers=None, basic_ok=False):
         m = lambda pat: re.fullmatch(pat, path)
         P = self.p
+        if path.startswith('/api/monitor/') or path.startswith('/api/oag/v1/'):
+            from .monitor import api as MA
+            if path.startswith('/api/oag/v1/') and method != 'GET':
+                raise KeyError(path)
+            return MA.handle(self, method, path, q, body, headers=headers, basic_ok=basic_ok)
         if method == 'GET':
             if path == '/api/world': return self.world(q)
             if (x := m(r'/api/nodes/([\d.]+)')): return self.node(x.group(1))
@@ -393,12 +402,27 @@ class App:
 
 def serve(host='127.0.0.1', port=8780, db=None):
     app = App(Platform(db))
+    auth_user = (os.getenv('WLP_AUTH_USER') or '').strip()
+    auth_password = os.getenv('WLP_AUTH_PASSWORD') or ''
+    auth_header = (
+        'Basic ' + base64.b64encode(f'{auth_user}:{auth_password}'.encode()).decode()
+        if auth_user and auth_password
+        else None
+    )
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
         def _send(self, code, body: bytes, ctype='application/json; charset=utf-8'):
+            # OAG 只读接口走 Bearer（在 monitor.api 内校验），不在这里要求 Basic。
+            oag = urlparse(self.path).path.startswith('/api/oag/v1/') and self.command == 'GET'
+            if auth_header and not oag and not secrets.compare_digest(self.headers.get('Authorization', ''), auth_header):
+                self.send_response(401)
+                self.send_header('WWW-Authenticate', 'Basic realm="OntoFlow"')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
             self.send_response(code)
             self.send_header('Content-Type', ctype)
             self.send_header('Content-Length', str(len(body)))
@@ -411,8 +435,15 @@ def serve(host='127.0.0.1', port=8780, db=None):
             try:
                 n = int(self.headers.get('Content-Length') or 0)
                 body = json.loads(self.rfile.read(n) or b'{}') if n else {}
-                out = app.route(method, u.path, parse_qs(u.query), body)
+                basic_ok = bool(auth_header and secrets.compare_digest(
+                    self.headers.get('Authorization', ''), auth_header))
+                out = app.route(method, u.path, parse_qs(u.query), body,
+                                headers=dict(self.headers), basic_ok=basic_ok)
                 self._send(200, json.dumps(out, ensure_ascii=False).encode())
+            except AuthError as e:
+                self._send(401, json.dumps(dict(error=str(e)), ensure_ascii=False).encode())
+            except RateLimited as e:
+                self._send(429, json.dumps(dict(error=str(e)), ensure_ascii=False).encode())
             except LLMUnavailable as e:
                 self._send(503, json.dumps(dict(error=str(e), llm=False), ensure_ascii=False).encode())
             except LLMError as e:

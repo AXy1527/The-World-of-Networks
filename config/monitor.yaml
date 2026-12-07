@@ -1,0 +1,113 @@
+# 监测配置：查询预算、轮转节奏、分类枚举、合成与留存。
+# 密钥不写在 YAML 里；放 config/monitor.env（gitignored）或容器环境变量。
+
+version: monitor_v1
+prompt_version: 2026-12-06.v1
+
+provider:
+  # auto：有 DeepSeek key 用 DeepSeek，否则 Bing；deepseek / bing 强制指定
+  name: auto
+  search_base: https://api.deepseek.com
+  timeout_s: 20
+  retries: 2
+  concurrency: 5
+  results_per_query: 6
+  max_fetch_per_run: 220
+  max_text_chars: 6000
+  domain_cap: 2
+  rerank_floor: 0.35
+  low_value_domains:
+    - baike.baidu.com
+    - zhidao.baidu.com
+    - wenku.baidu.com
+    - baike.sogou.com
+    - baike.so.com
+    - dict.youdao.com
+
+budget:
+  daily_queries: 300
+  daily_fetches: 220
+  daily_llm_calls: 180
+  daily_llm_items: 1200
+  backfill_queries: 900
+  backfill_max_rounds: 3
+  stop_marginal_new_rate: 0.05
+  # 单次搜索/抓取成功调用计费（元）；用于成本估算，不参与计费
+  search_cost_per_call: 0.005
+  fetch_cost_per_call: 0.005
+
+windows:
+  # 日更向前看 7 天，抵消长尾检索结果的索引延迟；去重会吸收重叠
+  daily_lookback_days: 7
+  backfill_from: '2026-11-17'
+  backfill_to: '2026-12-03'
+  hot_days: 30
+  causal_window_days: 14
+  content_retention_days: 90
+  llm_log_retention_days: 30
+
+query_plan:
+  chains_per_day: 104
+  tracks_per_day: 23
+  macro_per_day: 20
+  l3_pool: 114
+  l3_per_day: 57
+  chain_nodes_per_day: 50
+  enterprises_per_day: 25
+  english_per_day: 12
+  spare_per_day: 9
+  # 平台重点 L3（114）来自 config/focus_l3.yaml；节点与企业按 least-recently-queried 轮转
+  enterprise_pool_limit: 900
+  chain_node_min_priority: 0.4
+
+classification:
+  batch_size: 15
+  max_tokens: 8000
+  temperature: 0
+  categories:
+    - 企业动态
+    - 产品发布
+    - 技术突破
+    - 政策监管
+    - 资本并购
+    - 出口管制
+    - 数据制度
+    - 行业动态
+  boards:
+    - 大算力
+    - 大数据
+    - 大模型
+    - 智能终端
+    - 宏观专项
+  min_content_chars: 120
+  max_candidates: 12
+  impact_min: 1
+  impact_max: 10
+
+synthesis:
+  causal_per_day: 3
+  causal_per_week: 10
+  causal_min_impact: 7
+  causal_min_items: 2
+  causal_max_steps: 6
+  brief_daily_global: 1
+  brief_daily_per_board: 1
+  brief_daily_macro: 1
+  brief_weekly_themes: 10
+  brief_min_items: 1
+
+schedule:
+  timezone: Asia/Shanghai
+  collect_at: '06:10'
+  daily_brief_at: '07:30'
+  weekly_synthesis_at: '08:10'
+  weekly_day: 1          # 周一
+  incremental_hours: 12  # 两次完整日更之间的轻量增量
+  lease_ttl_seconds: 7200
+
+api:
+  default_limit: 20
+  max_limit: 100
+  rate_limit_per_minute: 60
+  rate_limit_per_day: 5000
+  max_content_chars: 12000

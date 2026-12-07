@@ -1,0 +1,229 @@
+"""api.py —— /api/monitor/*（页面，Basic）与 /api/oag/v1/*（研究员，Bearer）。"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from datetime import datetime, timezone
+from urllib.parse import unquote
+
+from ..util import DB_PATH
+from . import auth, config, crosswalk
+from .auth import AuthError, RateLimited
+from .query import MonitorReader
+
+
+def _q1(q, key, default=None):
+    v = (q or {}).get(key)
+    if isinstance(v, list):
+        return v[0] if v else default
+    return v if v is not None else default
+
+
+def _filters(q):
+    return dict(q=_q1(q, 'q'), date_from=_q1(q, 'from'), date_to=_q1(q, 'to'),
+                chain=_q1(q, 'chain'), board=_q1(q, 'board'), track=_q1(q, 'track'),
+                category=_q1(q, 'category'), min_impact=_q1(q, 'min_impact'),
+                source=_q1(q, 'source'), origin=_q1(q, 'origin'), node=_q1(q, 'node'),
+                enterprise=_q1(q, 'enterprise'))
+
+
+def _db(app):
+    return getattr(getattr(app, 'p', None), 'db_path', DB_PATH)
+
+
+def _envelope(data, count=None, cursor=None):
+    return dict(data=data,
+                meta=dict(as_of=datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                          count=count if count is not None else (data.get('count') if isinstance(data, dict) else None),
+                          next_cursor=cursor if cursor is not None else (data.get('next_cursor') if isinstance(data, dict) else None)),
+                error=None)
+
+
+def _reader(app):
+    return MonitorReader(_db(app))
+
+
+def _oag(app, path, q, headers, basic_ok):
+    con = auth.connect(_db(app))
+    key = None
+    r = None
+    t0 = time.time()
+    status = 200
+    try:
+        if not basic_ok:
+            key = auth.verify(con, (headers or {}).get('Authorization'), 'read:oag')
+        r = _reader(app)
+        try:
+            if path == '/api/oag/v1/health':
+                return _envelope(dict(ok=True, db=str(_db(app))))
+            if path == '/api/oag/v1/openapi.json':
+                return _envelope(_openapi())
+            if path == '/api/oag/v1/stats':
+                return _envelope(r.stats())
+            if path == '/api/oag/v1/items':
+                d = r.items(limit=_q1(q, 'limit', 20), cursor=_q1(q, 'cursor'), fields=_q1(q, 'fields'), **_filters(q))
+                return _envelope(d, d.get('count'), d.get('next_cursor'))
+            if (m := re.fullmatch(r'/api/oag/v1/items/(.+)', path)):
+                return _envelope(r.item(unquote(m.group(1)), include_content=_q1(q, 'fields', '') == 'content'))
+            if path == '/api/oag/v1/chains':
+                return _envelope(r.chains(window_days=int(_q1(q, 'days', 30))))
+            if (m := re.fullmatch(r'/api/oag/v1/chains/(\d+)/items', path)):
+                d = r.items(limit=_q1(q, 'limit', 20), cursor=_q1(q, 'cursor'), chain=m.group(1), **_filters(q))
+                return _envelope(d, d.get('count'), d.get('next_cursor'))
+            if (m := re.fullmatch(r'/api/oag/v1/chains/(\d+)/daily', path)):
+                return _envelope(r.chain_daily(int(m.group(1)), _q1(q, 'from'), _q1(q, 'to')))
+            if (m := re.fullmatch(r'/api/oag/v1/chains/(\d+)', path)):
+                return _envelope(r.chain(int(m.group(1)), window_days=int(_q1(q, 'days', 30))))
+            if path == '/api/oag/v1/causal':
+                return _envelope(r.causal(days=int(_q1(q, 'days', 30)), limit=int(_q1(q, 'limit', 20)),
+                                          chain=_q1(q, 'chain')))
+            if (m := re.fullmatch(r'/api/oag/v1/causal/(.+)', path)):
+                return _envelope(r.causal_one(unquote(m.group(1))))
+            if path == '/api/oag/v1/briefs':
+                return _envelope(r.briefs(kind=_q1(q, 'kind'), limit=int(_q1(q, 'limit', 20))))
+            if (m := re.fullmatch(r'/api/oag/v1/briefs/(.+)', path)):
+                return _envelope(r.brief(unquote(m.group(1))))
+            if path == '/api/oag/v1/runs':
+                return _envelope(r.runs(limit=int(_q1(q, 'limit', 50))))
+            if path == '/api/oag/v1/timeline':
+                return _envelope(r.timeline(_q1(q, 'entity', ''), days=int(_q1(q, 'days', 30))))
+            if path == '/api/oag/v1/context':
+                return _envelope(r.context(chain=_q1(q, 'chain'), node=_q1(q, 'node'),
+                                           enterprise=_q1(q, 'enterprise'), days=int(_q1(q, 'days', 14))))
+            if path == '/api/oag/v1/crosswalk':
+                rows = [dict(x) for x in con.execute(
+                    'SELECT * FROM monitor_crosswalk LIMIT ?', (int(_q1(q, 'limit', 500)),))]
+                return _envelope(dict(rows=rows, count=len(rows)))
+            raise KeyError(path)
+        finally:
+            if r is not None:
+                r.close()
+    except KeyError:
+        status = 404
+        raise
+    except RateLimited:
+        status = 429
+        raise
+    except AuthError:
+        status = 401
+        raise
+    except Exception:
+        status = 500
+        raise
+    finally:
+        try:
+            auth.audit(con, key['id'] if key else None, path, '', status, int((time.time() - t0) * 1000))
+        except Exception:
+            pass
+        con.close()
+
+
+def _openapi() -> dict:
+    return dict(name='OAG Monitor API', version='v1',
+                auth='Authorization: Bearer mo_...',
+                endpoints=[
+                    'GET /api/oag/v1/items?q=&from=&to=&chain=&board=&track=&category=&min_impact=&origin=&limit=&cursor=&fields=content',
+                    'GET /api/oag/v1/items/{id}',
+                    'GET /api/oag/v1/chains', 'GET /api/oag/v1/chains/{no}/items',
+                    'GET /api/oag/v1/chains/{no}/daily',
+                    'GET /api/oag/v1/causal', 'GET /api/oag/v1/causal/{id}',
+                    'GET /api/oag/v1/briefs', 'GET /api/oag/v1/briefs/{id}',
+                    'GET /api/oag/v1/timeline?entity=&days=',
+                    'GET /api/oag/v1/context?chain=&node=&enterprise=&days=',
+                    'GET /api/oag/v1/stats', 'GET /api/oag/v1/runs',
+                    'GET /api/oag/v1/crosswalk',
+                ],
+                mcp_tools=['search_industry_dynamics', 'get_industry_dynamic', 'list_industry_chains',
+                           'get_industry_chain_dynamics', 'get_industry_chain_daily', 'list_causal_chains',
+                           'get_causal_chain', 'list_industry_briefs', 'get_industry_brief',
+                           'get_monitor_stats', 'get_platform_chain', 'get_platform_node'])
+
+
+def _monitor(app, method, path, q, body):
+    r = _reader(app)
+    try:
+        if method == 'GET':
+            if path == '/api/monitor/overview':
+                return r.stats()
+            if path == '/api/monitor/items':
+                return r.items(limit=_q1(q, 'limit', 50), cursor=_q1(q, 'cursor'), fields=_q1(q, 'fields'), **_filters(q))
+            if (m := re.fullmatch(r'/api/monitor/items/(.+)', path)):
+                return r.item(unquote(m.group(1)))
+            if path == '/api/monitor/chains':
+                return r.chains(window_days=int(_q1(q, 'days', 30)))
+            if (m := re.fullmatch(r'/api/monitor/chains/(\d+)/daily', path)):
+                return r.chain_daily(int(m.group(1)), _q1(q, 'from'), _q1(q, 'to'))
+            if (m := re.fullmatch(r'/api/monitor/chains/(\d+)', path)):
+                return r.chain(int(m.group(1)), window_days=int(_q1(q, 'days', 30)))
+            if path == '/api/monitor/causal':
+                return r.causal(days=int(_q1(q, 'days', 30)), limit=int(_q1(q, 'limit', 20)), chain=_q1(q, 'chain'))
+            if (m := re.fullmatch(r'/api/monitor/causal/(.+)', path)):
+                return r.causal_one(unquote(m.group(1)))
+            if path == '/api/monitor/briefs':
+                return r.briefs(kind=_q1(q, 'kind'), limit=int(_q1(q, 'limit', 20)))
+            if (m := re.fullmatch(r'/api/monitor/briefs/(.+)', path)):
+                return r.brief(unquote(m.group(1)))
+            if path == '/api/monitor/runs':
+                return r.runs(limit=int(_q1(q, 'limit', 50)))
+            if path == '/api/monitor/targets':
+                rows = [dict(x) for x in r.con.execute(
+                    """SELECT kind,COUNT(*) n,SUM(CASE WHEN last_query_at IS NOT NULL THEN 1 ELSE 0 END) queried,
+                              SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END) enabled, MAX(last_query_at) last
+                       FROM monitor_target GROUP BY kind ORDER BY kind""")]
+                return dict(kinds=rows)
+            if path == '/api/monitor/crosswalk':
+                rows = [dict(x) for x in r.con.execute(
+                    'SELECT * FROM monitor_crosswalk WHERE (? IS NULL OR source=?) ORDER BY source,source_id LIMIT ?',
+                    (_q1(q, 'source'), _q1(q, 'source'), int(_q1(q, 'limit', 500))))]
+                return dict(rows=rows, count=len(rows))
+        if method == 'POST':
+            if path == '/api/monitor/run':
+                from . import scheduler
+                return scheduler.trigger(mode=str((body or {}).get('mode') or 'daily'),
+                                         budget=(int(body['budget']) if (body or {}).get('budget') else None),
+                                         kind='collect', trigger_name='manual')
+            if path == '/api/monitor/synth':
+                from . import scheduler
+                return scheduler.trigger(kind=str((body or {}).get('kind') or 'synth'), trigger_name='manual')
+            if path == '/api/monitor/keys':
+                con = auth.connect(_db(app))
+                try:
+                    k, raw = auth.create_key(con, str((body or {}).get('name') or 'researcher'),
+                                             str((body or {}).get('scopes') or 'read:oag'))
+                finally:
+                    con.close()
+                return dict(key=k, raw=raw, note='raw 只显示一次')
+            if (m := re.fullmatch(r'/api/monitor/keys/([^/]+)/revoke', path)):
+                con = auth.connect(_db(app))
+                try:
+                    ok = auth.revoke(con, m.group(1))
+                finally:
+                    con.close()
+                return dict(revoked=bool(ok))
+            if path == '/api/monitor/crosswalk/decide':
+                b = body or {}
+                con = auth.connect(_db(app))
+                try:
+                    con.execute("""UPDATE monitor_crosswalk SET status=? WHERE source=? AND source_id=? AND target=? AND target_id=?""",
+                                (str(b.get('status') or 'confirmed'), b.get('source'), b.get('source_id'),
+                                 b.get('target') or 'chain', str(b.get('target_id'))))
+                    con.commit()
+                finally:
+                    con.close()
+                return dict(ok=True)
+            if path == '/api/monitor/crosswalk/rebuild':
+                con = auth.connect(_db(app))
+                try:
+                    return crosswalk.build(con)
+                finally:
+                    con.close()
+        raise KeyError(path)
+    finally:
+        r.close()
+
+
+def handle(app, method, path, q, body, headers=None, basic_ok=False):
+    if path.startswith('/api/oag/v1/'):
+        return _oag(app, path, q, headers or {}, basic_ok)
+    return _monitor(app, method, path, q, body)

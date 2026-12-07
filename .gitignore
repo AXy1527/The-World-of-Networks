@@ -1,4 +1,5 @@
 config/llm.env
+config/monitor.env
 data/world.db
 data/world.db-*
 __pycache__/

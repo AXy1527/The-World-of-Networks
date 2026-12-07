@@ -42,6 +42,25 @@
 - **退出本体**：过了时间窗、没有被人工纳入、也没有被推演结论引用的事件，会退出本体。原库记录不受影响。
 - **跨源查询**：事件库和对象画像用同一个查询，同时返回本体事件和原库事件。
 
+## AI 产业态势监测
+
+平台新增「AI 态势监测」入口：以平台的 104 条产业链、1,756 个链节点、6,831 家企业为关注点，每天全网检索、去重、归链，形成本地动态库，再合成因果链和产业简报。老师报告的 335 条动态 / 8 条因果链 / 10 篇简报作为种子与口径对照，不替代平台本体。
+
+- 查询预算默认 300 次/天；链/赛道/宏观固定，L3、链节点、企业、英文按轮转。
+- 动态挂到链 / 链节点 / 产业节点 / 企业；8 类、影响力 1-10、摘要、产业影响、对浙江影响。
+- 研究员通过 **OAG API**（`/api/oag/v1/*`，Bearer Key）和 **MCP** 只读访问动态库，不再访问外部搜索。
+- 监测库与推演事件库分层：动态不会自动进入 `onto_event`。
+
+```bash
+python -m wlp monitor init      # 建监测表、FTS、WAL
+python -m wlp monitor seed      # 导入老师报告种子
+python -m wlp monitor collect --mode daily --budget 300
+python -m wlp monitor synth     # 因果链 + 日报
+python -m wlp monitor status
+```
+
+详细部署、回补、OAG/MCP 合同见 [docs/monitor_oag.md](./docs/monitor_oag.md)。
+
 ## 运行
 
 ```bash

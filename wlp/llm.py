@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import threading
 import time
 import urllib.error
@@ -116,9 +117,13 @@ class Client:
             self._insert(key, purpose, ms, ok, usage, req, resp)
 
     def _insert(self, key, purpose, ms, ok, usage, req, resp):
-        self.con.execute('INSERT INTO llm_call VALUES(?,?,?,?,?,?,?,?,?)', (key, purpose, self.cfg['model'], datetime.now(timezone.utc).isoformat(timespec='seconds'), ms, int(ok),
-                                                                             json.dumps(usage or {}), json.dumps(req, ensure_ascii=False)[:20000], json.dumps(resp, ensure_ascii=False)[:20000]))
-        self.con.commit()
+        # 审计/缓存是尽力而为：监测采集高峰时不能因为写锁丢掉已成功的大模型结果
+        try:
+            self.con.execute('INSERT INTO llm_call VALUES(?,?,?,?,?,?,?,?,?)', (key, purpose, self.cfg['model'], datetime.now(timezone.utc).isoformat(timespec='seconds'), ms, int(ok),
+                                                                                 json.dumps(usage or {}), json.dumps(req, ensure_ascii=False)[:20000], json.dumps(resp, ensure_ascii=False)[:20000]))
+            self.con.commit()
+        except sqlite3.OperationalError:
+            pass
 
     def _cached(self, key):
         if self.con is None:
