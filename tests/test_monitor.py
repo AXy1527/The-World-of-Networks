@@ -260,6 +260,20 @@ def test_brief():
     assert refs and all(r.startswith(('D', 'R4-')) for r in refs), refs
 
 
+@case('简报图表：数值必须在引用原文中')
+def test_charts():
+    mapping = {'I1': 'D1'}
+    src = {'I1': 'Qwen4-Max 价格下降 60%，阶跃 Step5 下降 36%，GPT-6.2 下降 20%。'}
+    raw = [dict(title='主流模型价格降幅', type='bar', unit='%',
+                categories=['Qwen4-Max', 'Step5', 'GPT-6.2'], values=[60, 36, 20], refs=['I1'], note='同比降幅')]
+    charts, dropped = synth._validate_charts(raw, mapping, src)
+    assert len(charts) == 1 and charts[0]['values'] == [60.0, 36.0, 20.0], (charts, dropped)
+    assert charts[0]['refs'] == ['D1']
+    bad, dropped2 = synth._validate_charts([dict(title='错误图', type='pie', unit='%', categories=['A', 'B'],
+                                                 values=[30, 70], refs=['I1'])], mapping, src)
+    assert bad == [] and dropped2, (bad, dropped2)
+
+
 @case('不改平台 identity / world_version')
 def test_no_platform_mutation():
     w1 = store.World(CON).version

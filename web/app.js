@@ -716,13 +716,48 @@
       <div class="sticky">${det ? monBriefDetail(det) : '<div class="card empty">选择左侧一篇简报</div>'}</div></div>`;
   }
 
+  const MON_COLORS = ['#2F7A86', '#B0602A', '#5546A6', '#4FA57E', '#C9A257', '#B4432E', '#6A7B8C', '#8A5A9E'];
+  const monRefLink = (r) => /^(R4-|D)/.test(r) ? `<a class="ref" data-mon-item="${esc(r)}">${esc(r)}</a>` : `<span class="ref">${esc(r)}</span>`;
+  const monFmtNum = (v) => Number.isFinite(Number(v)) ? (Math.round(Number(v) * 100) / 100).toLocaleString('zh-CN') : '—';
+  function monPie(c) {
+    const vals = (c.values || []).map(Number);
+    const total = vals.reduce((a, b) => a + Math.abs(b), 0) || 1;
+    const R = 46, C = 2 * Math.PI * R;
+    let off = 0;
+    const segs = vals.map((v, i) => {
+      const f = Math.abs(v) / total, dash = f * C;
+      const el = `<circle cx="60" cy="60" r="${R}" fill="none" stroke="${MON_COLORS[i % MON_COLORS.length]}" stroke-width="20" stroke-dasharray="${dash} ${C - dash}" stroke-dashoffset="${-off}" />`;
+      off += dash;
+      return el;
+    }).join('');
+    const legend = (c.categories || []).map((cat, i) => {
+      const pct = Math.round((Math.abs(vals[i] || 0) / total) * 100);
+      return `<div class="mon-legend-row"><i style="background:${MON_COLORS[i % MON_COLORS.length]}"></i><span>${esc(cat)}</span><b>${monFmtNum(vals[i])}${esc(c.unit || '')}</b><em>${pct}%</em></div>`;
+    }).join('');
+    return `<div class="mon-pie-wrap"><svg viewBox="0 0 120 120" class="mon-pie"><circle cx="60" cy="60" r="${R}" fill="none" stroke="var(--sunk)" stroke-width="20"/><g transform="rotate(-90 60 60)">${segs}</g></svg><div class="mon-chart-legend">${legend}</div></div>`;
+  }
+  function monChart(c) {
+    const vals = (c.values || []).map(Number);
+    let body;
+    if (c.type === 'pie') body = monPie(c);
+    else {
+      const max = Math.max(1, ...vals.map((v) => Math.abs(Number(v) || 0)));
+      body = (c.categories || []).map((cat, i) => {
+        const v = Number(vals[i]) || 0;
+        return `<div class="mon-chart-row"><span class="lbl" title="${esc(cat)}">${esc(cat)}</span><div class="mon-chart-track"><i style="width:${Math.max(1.5, Math.min(100, (Math.abs(v) / max) * 100))}%;background:${MON_COLORS[i % MON_COLORS.length]}"></i></div><b class="val">${monFmtNum(v)}${esc(c.unit || '')}</b></div>`;
+      }).join('');
+    }
+    return `<div class="mon-chart-card"><h4>${esc(c.title || '数据对比')}${c.unit ? `<small>单位：${esc(c.unit)}</small>` : ''}</h4>${body}${c.note ? `<div class="muted xs" style="margin-top:8px">${esc(c.note)}</div>` : ''}<div class="mon-chart-refs">${(c.refs || []).map(monRefLink).join(' ')}</div></div>`;
+  }
+
   function monBriefDetail(d) {
     const p = Array.isArray(d.points) ? { sections: d.points } : (d.points || {});
-    const refLink = (r) => /^(R4-|D)/.test(r) ? `<a class="ref" data-mon-item="${esc(r)}">${esc(r)}</a>` : `<span class="ref">${esc(r)}</span>`;
+    const refLink = monRefLink;
     const sections = (p.sections || []).map((s) => `<div class="mon-line"><b>${esc(s.heading || '')}：</b>${esc(s.text || '')}${(s.refs || []).length ? `<div class="refs">${s.refs.map(refLink).join(' ')}</div>` : ''}</div>`).join('');
     const events = (p.events || []).map((e) => `<div class="mon-step"><span class="role">${esc(e.date || '')}</span><div>${esc(e.text || '')}<div class="refs">${(e.refs || []).map(refLink).join(' ')}</div></div></div>`).join('');
+    const charts = (p.charts || []).map(monChart).join('');
     return `<div class="card fade mon-detail"><div class="row"><span class="pill">${esc(d.kind)}</span>${d.source === 'r4_seed' ? '<span class="pill line">老师报告种子</span>' : ''}<span class="sp"></span><span class="muted xs">${esc(d.window_from || '')} ~ ${esc(d.window_to || '')}</span></div><h2>${esc(d.title)}</h2>
-      ${p.tag ? `<div class="muted sm">${esc(p.tag)}</div>` : ''}${p.lead ? `<p class="mon-sum">${esc(p.lead)}</p>` : ''}${events}${sections}
+      ${p.tag ? `<div class="muted sm">${esc(p.tag)}</div>` : ''}${p.lead ? `<p class="mon-sum">${esc(p.lead)}</p>` : ''}${charts ? `<div class="mon-charts">${charts}</div>` : ''}${events}${sections}
       ${d.caveat ? `<div class="note" style="margin-top:12px">${esc(d.caveat)}</div>` : ''}<div class="muted xs" style="margin-top:8px">${esc(d.model || '')} · ${esc(d.prompt_version || '')}${d.validation_json ? ` · ${esc(typeof d.validation_json === 'string' ? d.validation_json : JSON.stringify(d.validation_json)).slice(0, 200)}` : ''}</div></div>`;
   }
 

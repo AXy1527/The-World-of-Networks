@@ -26,7 +26,12 @@ SYS_BRIEF = '''你是 AI 产业态势分析员。根据给定的动态编号，�
 1. 只能引用给定编号（I1、I2…）；不得发明编号、事实或数字。
 2. 输出：标题、导语、3-5 条要点（每条引用编号）、趋势研判、风险、对浙江启示、建议下一步。
 3. 没有浙江关联时写“无直接浙江关联”，不要编。
-输出 JSON：{"title":"...","lead":"...","points":[{"text":"...","refs":["I1"]}],"trend":"...","risks":["..."],"zhejiang":"...","next":["..."]}
+4. 如果动态中有 2-6 个可直接对比的数字（同一指标的不同主体、方案或时间），额外输出 1-2 个图表；没有就输出空数组。
+   图表结构：{"title":"...","type":"bar|pie","unit":"%|亿元|万台|ms|...","categories":["..."],"values":[数字],"refs":["I1"],"note":"口径"}
+   - bar 用于横向对比，pie 用于构成/份额；
+   - 每个数值必须逐字出现在所引用的动态中，不得计算、换算或补全；
+   - categories 与 values 等长，2-8 项；refs 指向支撑这些数值的动态。
+输出 JSON：{"title":"...","lead":"...","points":[{"text":"...","refs":["I1"]}],"charts":[{"title":"...","type":"bar","unit":"%","categories":["..."],"values":[1,2],"refs":["I1"],"note":"..."}],"trend":"...","risks":["..."],"zhejiang":"...","next":["..."]}
 不要输出 JSON 以外的内容。'''
 
 
@@ -35,7 +40,7 @@ def _now() -> str:
 
 
 def _items(con, since: str, until: str, min_impact: int, limit: int) -> list[dict]:
-    rows = con.execute("""SELECT i.id,i.title,i.published_date,i.source,i.origin,i.excerpt,
+    rows = con.execute("""SELECT i.id,i.title,i.published_date,i.source,i.origin,i.excerpt,i.content,
                                  c.impact,c.category,c.summary,c.primary_chain_no,c.zhejiang_impact
                           FROM monitor_item i JOIN monitor_classification c ON c.item_id=i.id
                           WHERE i.origin='web' AND i.published_date BETWEEN ? AND ?
@@ -65,6 +70,48 @@ def _facts(items: list[dict]) -> tuple[str, dict]:
 
 def _refs(refs, mapping: dict) -> list[str]:
     return [mapping[r] for r in refs or [] if r in mapping]
+
+
+def _num_in(v, src: str) -> bool:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return False
+    if f != f or f in (float('inf'), float('-inf')):
+        return False
+    text = str(src or '').replace(',', '').replace('，', '')
+    variants = {str(v).strip(), f'{f:g}', f'{f:.1f}', f'{f:.2f}'}
+    if f.is_integer():
+        variants.add(str(int(f)))
+    return any(x and x in text for x in variants)
+
+
+def _validate_charts(raw, mapping: dict, sources: dict) -> tuple[list, list]:
+    """图表只接受 2-8 项、数值能在引用原文中找到的 bar/pie；不做任何换算。"""
+    valid, dropped = [], []
+    for c in raw or []:
+        if not isinstance(c, dict):
+            continue
+        typ = str(c.get('type') or '').lower()
+        cats = [str(x)[:40] for x in (c.get('categories') or [])]
+        vals = c.get('values') or []
+        refs = [r for r in (c.get('refs') or []) if r in mapping]
+        if typ not in ('bar', 'pie') or not (2 <= len(cats) <= 8) or len(cats) != len(vals) or not refs:
+            dropped.append(f'chart_shape:{c.get("title", "")[:40]}')
+            continue
+        src = ' '.join(str(sources.get(r, '')) for r in refs)
+        try:
+            nums = [float(v) for v in vals]
+        except (TypeError, ValueError):
+            dropped.append(f'chart_values:{c.get("title", "")[:40]}')
+            continue
+        if not all(_num_in(v, src) for v in vals):
+            dropped.append(f'chart_numbers:{c.get("title", "")[:40]}')
+            continue
+        valid.append(dict(title=str(c.get('title') or '数据对比')[:60], type=typ,
+                          unit=str(c.get('unit') or '')[:16], categories=cats, values=nums,
+                          refs=_refs(refs, mapping), note=str(c.get('note') or '')[:160]))
+    return valid[:2], dropped
 
 
 def synthesize_causal(con, llm, days: int | None = None, max_chains: int | None = None) -> dict:
@@ -115,12 +162,16 @@ def _brief_doc(con, llm, kind: str, scope_type: str, scope_id, items: list[dict]
     since = min(x['published_date'] for x in items) if items else date.today().isoformat()
     until = max(x['published_date'] for x in items) if items else since
     facts, mapping = _facts(items[:40])
+    sources = {f'I{i}': ' '.join(str(x.get(k) or '') for k in ('title', 'summary', 'excerpt', 'content'))
+               for i, x in enumerate(items[:40], 1)}
+    charts, chart_dropped = [], []
+    dropped = []
     if llm and getattr(llm, 'available', False):
         user = f'范围：{scope_type} {scope_id or ""}｜{since} ~ {until}\n动态：\n{facts}'
         res = llm.chat('monitor_brief.v1', [dict(role='system', content=SYS_BRIEF), dict(role='user', content=user)],
                        json_mode=True, max_tokens=8000)
         data = res.get('data') if isinstance(res.get('data'), dict) else {}
-        valid_points, dropped = [], []
+        valid_points = []
         for p in data.get('points') or []:
             refs = _refs(p.get('refs'), mapping)
             if not refs:
@@ -129,6 +180,7 @@ def _brief_doc(con, llm, kind: str, scope_type: str, scope_id, items: list[dict]
             valid_points.append(dict(text=str(p.get('text') or '')[:400], refs=refs))
         if not valid_points:
             return dict(ok=False, reason='no_valid_points', dropped=dropped)
+        charts, chart_dropped = _validate_charts(data.get('charts'), mapping, sources)
         lead = str(data.get('lead') or '')[:800]
         title = str(data.get('title') or 'AI 产业态势简报')[:160]
         sections = [dict(heading='要点', text='；'.join(p['text'] for p in valid_points),
@@ -155,10 +207,10 @@ def _brief_doc(con, llm, kind: str, scope_type: str, scope_id, items: list[dict]
                            refs=[mapping[local]] if local in mapping else []))
     doc = dict(id='BRIEF-' + datetime.now().strftime('%Y%m%d%H%M%S') + '-' + secrets.token_hex(2),
                kind=kind, scope_type=scope_type, scope_id=str(scope_id or ''), window_from=since, window_to=until,
-               title=title, points=dict(lead=lead, events=events, sections=sections, citations=mapping),
-               next=nexts, caveat='基于平台检索动态的自动研判；影响力为模型判断，非事实。',
+               title=title, points=dict(lead=lead, events=events, sections=sections, citations=mapping, charts=charts),
+               next=nexts, caveat='基于平台检索动态的自动研判；影响力为模型判断，非事实；图表数值均取自所引动态原文。',
                model=model, prompt_version=prompt_version(), source='platform')
-    return dict(ok=True, doc=doc, method=method, dropped=dropped if 'dropped' in locals() else [])
+    return dict(ok=True, doc=doc, method=method, dropped=dropped + chart_dropped)
 
 
 def synthesize_brief(con, llm, kind='daily', scope_type='global', scope_id=None, items=None, days=2) -> dict:
@@ -179,7 +231,8 @@ def synthesize_brief(con, llm, kind='daily', scope_type='global', scope_id=None,
                 (doc['id'], doc['kind'], doc['scope_type'], doc['scope_id'], doc['window_from'], doc['window_to'],
                  doc['title'], json.dumps(doc['points'], ensure_ascii=False), json.dumps(doc['next'], ensure_ascii=False),
                  doc['caveat'], doc['model'], prompt_version(), 'platform',
-                 json.dumps(dict(dropped=r.get('dropped') or [], method=r.get('method')), ensure_ascii=False),
+                 json.dumps(dict(dropped=r.get('dropped') or [], method=r.get('method'),
+                                 charts=len(doc['points'].get('charts') or [])), ensure_ascii=False),
                  digest(doc), _now()))
     con.commit()
     return dict(ok=True, id=doc['id'], title=doc['title'], items=len(items), method=r.get('method'))
