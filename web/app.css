@@ -384,3 +384,24 @@ tr.gap td { color: var(--ink-3); }
 .mon-step .ref { font-family: var(--f-mono); font-size: 10.5px; background: var(--sunk); padding: 1px 5px; border-radius: 4px; color: var(--ink-2); }
 .mon-causal h3 { font-size: 16px; }
 .mon-causal p { margin: 8px 0 4px; font-size: 13px; }
+
+/* ---------- 监测简报：数据图表 ---------- */
+.mon-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 16px 0 4px; }
+.mon-chart-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--panel); min-width: 0; }
+.mon-chart-card h4 { font-family: var(--f-body); font-size: 13px; color: var(--ink-2); display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.mon-chart-card h4 small { color: var(--ink-3); font-size: 11px; font-weight: 400; margin-left: auto; }
+.mon-chart-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 88px; gap: 8px; align-items: center; margin-top: 8px; font-size: 12px; }
+.mon-chart-row .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.mon-chart-track { height: 14px; background: var(--sunk); border-radius: 4px; overflow: hidden; }
+.mon-chart-track i { display: block; height: 100%; border-radius: 4px; }
+.mon-chart-row .val { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); }
+.mon-pie-wrap { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.mon-pie { width: 132px; height: 132px; flex: none; }
+.mon-chart-legend { display: flex; flex-direction: column; gap: 6px; font-size: 12px; min-width: 0; }
+.mon-legend-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto auto; gap: 6px; align-items: center; color: var(--ink-2); }
+.mon-legend-row i { width: 8px; height: 8px; border-radius: 2px; display: block; }
+.mon-legend-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mon-legend-row b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.mon-legend-row em { font-style: normal; color: var(--ink-3); font-size: 11px; width: 34px; text-align: right; }
+.mon-chart-refs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.mon-seed-chart svg { width: 100%; height: auto; }

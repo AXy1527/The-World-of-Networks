@@ -565,8 +565,12 @@ def serve(host='127.0.0.1', port=8780, db=None):
                 body = json.loads(self.rfile.read(n) or b'{}') if n else {}
                 basic_ok = bool(auth_header and secrets.compare_digest(
                     self.headers.get('Authorization', ''), auth_header))
-                out = app.route(method, u.path, parse_qs(u.query), body,
-                                headers=dict(self.headers), basic_ok=basic_ok)
+                # 平台共用同一个 SQLite 连接（check_same_thread=False）；多个浏览器
+                # 请求并发时（例如事件页同时拉列表/统计/详情）会互相踩游标。
+                # 路由层统一用 Platform.lock 串行化，写路径本身也依赖这把可重入锁。
+                with app.p.lock:
+                    out = app.route(method, u.path, parse_qs(u.query), body,
+                                    headers=dict(self.headers), basic_ok=basic_ok)
                 self._send(200, json.dumps(out, ensure_ascii=False).encode())
             except AuthError as e:
                 self._send(401, json.dumps(dict(error=str(e)), ensure_ascii=False).encode())
