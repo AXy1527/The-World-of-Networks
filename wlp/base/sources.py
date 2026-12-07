@@ -1,8 +1,10 @@
 """sources.py —— 数据底座：原始资料的只读连接、访问审计、平台接入原文（收件箱）
 
 底座只放原始资料，不放任何加工后的判断（类型、锚点、情景都不在这里）。
-  SourceConnector   一个原库（资讯库 jsonl / 事件簇库 json）：records() / get(id) / digest()，没有任何写方法
-  Base              全部原库 + 收件箱 + 访问审计。配置见 config/event_store.yaml#sources
+  SourceConnector   一个原库：records() / get(id) / digest()，没有任何写方法
+                      仓库样例：资讯库 jsonl / 事件簇库 json（config/event_store.yaml）
+                      生产实时：Mongo crawler_articles / Neo4j EventCluster（config/event_store.live.yaml，live_sources.py）
+  Base              全部原库 + 收件箱 + 访问审计。配置文件由 WLP_EVENT_STORE_CONFIG 选择，缺省 event_store.yaml
   收件箱 inbox      平台新接入事件的原文（平台就是这类事件的生产侧），供中枢准入与重放
 
 中枢只存证据引用（源 + 记录号 + 摘录），原文始终留在底座。
@@ -10,7 +12,10 @@
 from __future__ import annotations
 
 import json
+import os
+import sqlite3
 import threading
+import time
 from datetime import datetime, timezone
 
 from wlp.util import SOURCES_ROOT, load_yaml, sha16_bytes
@@ -29,14 +34,35 @@ class SourceConnector:
 
     def __init__(self, spec: dict, audit):
         self.key, self.label, self.kind, self.record = spec['key'], spec['label'], spec['kind'], spec['record']
-        self.path = SOURCES_ROOT / spec['path']
+        self.path = SOURCES_ROOT / spec['path'] if spec.get('path') else None
         self.spec, self.note, self._audit = spec, spec.get('note', ''), audit
-        self._cache, self._lock = (None, None), threading.Lock()
+        self._cache, self._lock = (None, []), threading.RLock()
+        self._cache_at = 0.0
+
+    @property
+    def is_live(self) -> bool:
+        return self.kind in ('mongo_articles', 'neo4j_clusters')
 
     def available(self) -> bool:
-        return self.path.is_file()
+        if self.kind == 'mongo_articles':
+            return bool(os.getenv(str(self.spec.get('uri_env') or 'CRAWLER_MONGODB_URI'), '') or self.spec.get('uri'))
+        if self.kind == 'neo4j_clusters':
+            return bool(os.getenv(str(self.spec.get('uri_env') or 'NEWS_GRAPH_NEO4J_URI'), '')
+                        or os.getenv('GRAPHITI_NEWS_NEO4J_URI', '') or os.getenv('NEO4J_URI', ''))
+        return bool(self.path and self.path.is_file())
 
     def _load(self) -> list:
+        if self.is_live:                       # 生产实时库：60 秒内复用上次读取
+            with self._lock:
+                if self._cache[0] is not None and time.monotonic() - self._cache_at < 60:
+                    return self._cache[1]
+            from wlp.base.live_sources import load_live
+            out = load_live(self.kind, self.spec)
+            with self._lock:
+                self._cache, self._cache_at = (f'live:{len(out)}', out), time.monotonic()
+            return out
+        if not self.path:
+            return []
         b = self.path.read_bytes()
         sig = sha16_bytes(b)
         if self._cache[0] == sig:
@@ -58,7 +84,7 @@ class SourceConnector:
                 rep = next((m for m in ms if m.get('mention_id') == c.get('representative_mention_id')), ms[0] if ms else {})
                 out.append(dict(id=c['cluster_id'], title=c.get('title') or rep.get('title') or '', content='\n'.join(m.get('content_excerpt') or '' for m in ms[:3]),
                                 publish_time=rep.get('publish_time') or c.get('event_time_start'), url=rep.get('url'), source=rep.get('source'), record='EventCluster', raw=c))
-        self._cache = (sig, out)
+        self._cache, self._cache_at = (sig, out), time.monotonic()
         return out
 
     def records(self, op: str = 'scan', n_hint: int | None = None) -> list:
@@ -75,7 +101,10 @@ class SourceConnector:
         return r
 
     def digest(self) -> str | None:
-        return sha16_bytes(self.path.read_bytes()) if self.available() else None
+        if self.is_live:
+            rs = self._load() if self.available() else []
+            return sha16_bytes(','.join(str(r.get('id') or '') for r in rs).encode()) if rs else None
+        return sha16_bytes(self.path.read_bytes()) if self.path and self.available() else None
 
 
 class Base:
@@ -83,13 +112,17 @@ class Base:
 
     def __init__(self, con, lock=None):
         self.con, self.lock = con, lock or threading.RLock()
-        self.cfg = load_yaml('event_store.yaml')
+        self.cfg = load_yaml(os.getenv('WLP_EVENT_STORE_CONFIG') or 'event_store.yaml')
         self.sources = {s['key']: SourceConnector(s, self.audit) for s in self.cfg['sources']}
 
     def audit(self, source: str, op: str, n: int):
+        # 审计是尽力而为：监测采集高峰时不能因为写锁让事件库只读查询失败
         with self.lock:
-            self.con.execute('INSERT INTO source_access(at, source, op, records) VALUES(?,?,?,?)', (datetime.now(timezone.utc).isoformat(timespec='seconds'), source, op, n))
-            self.con.commit()
+            try:
+                self.con.execute('INSERT INTO source_access(at, source, op, records) VALUES(?,?,?,?)', (datetime.now(timezone.utc).isoformat(timespec='seconds'), source, op, n))
+                self.con.commit()
+            except sqlite3.OperationalError:
+                pass
 
     def get(self, key: str, rid: str) -> dict | None:
         if key == INBOX:
@@ -122,7 +155,7 @@ class Base:
         out = []
         for key, src in self.sources.items():
             rs = src.records('stats')
-            out.append(dict(key=key, label=src.label, kind=src.kind, record=src.record, path=str(src.spec['path']), note=src.note, available=src.available(),
+            out.append(dict(key=key, label=src.label, kind=src.kind, record=src.record, path=str(src.spec.get('path') or f'live:{src.kind}'), note=src.note, available=src.available(),
                             digest=src.digest(), total=len(rs), in_ontology=sum(1 for r in rs if r['id'] in in_hub)))
         return out
 

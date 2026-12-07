@@ -25,7 +25,139 @@ def main():
     sub.add_parser('status')
     sub.add_parser('reset')
     sub.add_parser('seed')
+
+    mon = sub.add_parser('monitor', help='AI 态势监测')
+    msub = mon.add_subparsers(dest='mcmd', required=True)
+    for name in ('init', 'seed', 'status', 'relink', 'maintain'):
+        p = msub.add_parser(name)
+        p.add_argument('--db', default=None)
+    p = msub.add_parser('plan')
+    p.add_argument('--db', default=None); p.add_argument('--mode', default='daily'); p.add_argument('--budget', type=int, default=None); p.add_argument('--json', action='store_true')
+    p = msub.add_parser('collect')
+    p.add_argument('--db', default=None); p.add_argument('--mode', default='daily'); p.add_argument('--budget', type=int, default=None)
+    p.add_argument('--fetch-limit', type=int, default=None); p.add_argument('--no-llm', action='store_true')
+    p = msub.add_parser('backfill')
+    p.add_argument('--db', default=None); p.add_argument('--budget', type=int, default=None); p.add_argument('--rounds', type=int, default=3)
+    p.add_argument('--no-llm', action='store_true')
+    p = msub.add_parser('synth')
+    p.add_argument('--db', default=None); p.add_argument('--weekly', action='store_true'); p.add_argument('--brief', action='store_true'); p.add_argument('--no-llm', action='store_true')
+    p = msub.add_parser('loop')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('mcp')
+    p.add_argument('--transport', default='stdio'); p.add_argument('--host', default='127.0.0.1'); p.add_argument('--port', type=int, default=8790)
+    p = msub.add_parser('key')
+    p.add_argument('action', choices=['add', 'list', 'revoke']); p.add_argument('value', nargs='?'); p.add_argument('--db', default=None)
+    p = msub.add_parser('eval')
+    p.add_argument('--db', default=None); p.add_argument('--no-llm', action='store_true')
+    p = msub.add_parser('classify')
+    p.add_argument('--db', default=None); p.add_argument('--limit', type=int, default=500); p.add_argument('--batch-size', type=int, default=15); p.add_argument('--shard', type=int, default=0); p.add_argument('--shards', type=int, default=1)
+
     a = ap.parse_args()
+    if a.cmd == 'monitor':
+        from pathlib import Path
+        db = Path(a.db) if getattr(a, 'db', None) else None
+        if a.mcmd == 'init':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import schema
+            con = connect(db)
+            print(json.dumps(dict(journal=con.execute('PRAGMA journal_mode').fetchone()[0],
+                                  fts=schema.fts_mode(con),
+                                  items=con.execute('SELECT COUNT(*) c FROM monitor_item').fetchone()['c']),
+                            ensure_ascii=False, indent=1))
+        elif a.mcmd == 'seed':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import seed
+            con = connect(db)
+            print(json.dumps(seed.import_all(con), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'plan':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import collect, taxonomy
+            con = connect(db)
+            taxonomy.build_targets(con)
+            plan = collect.plan_queries(con, mode=a.mode, budget=a.budget)
+            if a.json:
+                print(json.dumps(plan, ensure_ascii=False, indent=1))
+            else:
+                print(f'{len(plan)} 条查询：')
+                for x in plan:
+                    print(f"  {x['kind']:11s} {x['query']}")
+        elif a.mcmd == 'collect':
+            from wlp.agents.monitor import collect
+            llm = None
+            if not a.no_llm:
+                from wlp.agents.llm import Client
+                from wlp.hub.store import connect
+                llm = Client(connect(db))
+            print(json.dumps(collect.run(a.mode, db=db, budget=a.budget, trigger='cli', llm=llm,
+                                         fetch_limit=a.fetch_limit), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'backfill':
+            from wlp.agents.monitor import collect
+            from wlp.agents.llm import Client
+            from wlp.hub.store import connect
+            llm = None if a.no_llm else Client(connect(db))
+            budget = a.budget or 300
+            for i in range(max(1, a.rounds)):
+                r = collect.run('backfill', db=db, budget=budget, trigger=f'backfill-{i + 1}', llm=llm)
+                rate = (r['new'] / r['candidates']) if r['candidates'] else 0
+                print(json.dumps(dict(round=i + 1, **{k: r[k] for k in ('status', 'searches', 'candidates', 'new', 'duplicate', 'classified', 'errors')}), ensure_ascii=False, indent=1))
+                if rate < 0.05 and i > 0:
+                    print('边际新增率 < 5%，停止回补')
+                    break
+        elif a.mcmd == 'synth':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import synth
+            from wlp.agents.llm import Client
+            con = connect(db); llm = None if a.no_llm else Client(con)
+            out = synth.daily_briefs(con, llm) if a.brief else synth.run_all(con, llm, weekly=a.weekly)
+            print(json.dumps(out, ensure_ascii=False, indent=1))
+        elif a.mcmd == 'loop':
+            from wlp.agents.monitor import scheduler
+            scheduler.loop()
+        elif a.mcmd == 'mcp':
+            from wlp.agents.monitor import mcp_server
+            mcp_server.main(transport=a.transport, host=a.host, port=a.port)
+        elif a.mcmd == 'key':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import auth
+            con = connect(db)
+            if a.action == 'add':
+                if not a.value:
+                    raise SystemExit('用法：monitor key add <名称>')
+                k, raw = auth.create_key(con, a.value)
+                print(json.dumps(dict(key=k, raw=raw, note='raw 只显示一次'), ensure_ascii=False, indent=1))
+            elif a.action == 'list':
+                print(json.dumps(auth.list_keys(con), ensure_ascii=False, indent=1))
+            else:
+                print(json.dumps(dict(revoked=auth.revoke(con, a.value or '')), ensure_ascii=False))
+        elif a.mcmd == 'classify':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import enrich
+            from wlp.agents.llm import Client
+            con = connect(db); llm = Client(con)
+            print(json.dumps(enrich.classify_pending(con, llm, limit=a.limit, batch_size=a.batch_size, shard=a.shard, shards=a.shards), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'eval':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import eval as meval
+            from wlp.agents.llm import Client
+            con = connect(db); llm = None if a.no_llm else Client(con)
+            print(json.dumps(meval.run(con, llm), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'relink':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import crosswalk
+            con = connect(db)
+            print(json.dumps(crosswalk.build(con), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'maintain':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import maintain
+            print(json.dumps(maintain.run(connect(db)), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'status':
+            from wlp.agents.monitor import query
+            r = query.MonitorReader(db)
+            try:
+                print(json.dumps(r.stats(), ensure_ascii=False, indent=1))
+            finally:
+                r.close()
+        return
     if a.cmd == 'import':
         from wlp.base import importer
         from wlp.hub import store
@@ -38,7 +170,14 @@ def main():
         print(f'完成，用时 {time.time() - t:.0f} 秒')
     elif a.cmd == 'run':
         from wlp.platform import Platform
-        print(json.dumps(Platform().run_corpus(), ensure_ascii=False, indent=1))
+        P = Platform()
+        out = P.run_corpus()
+        # 监测动态库为空时导入老师报告种子（幂等），clone 后监测页面有内容；之后由 monitor collect / loop 实时采集
+        if not P.con.execute('SELECT 1 FROM monitor_item LIMIT 1').fetchone():
+            from wlp.agents.monitor import seed
+            r = seed.import_all(P.con)
+            out['monitor_seed'] = {k: r[k] for k in r if k != 'crosswalk'}
+        print(json.dumps(out, ensure_ascii=False, indent=1))
     elif a.cmd == 'reset':
         from wlp.platform import Platform
         print(json.dumps(Platform().reset(), ensure_ascii=False, indent=1))

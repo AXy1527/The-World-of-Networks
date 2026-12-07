@@ -1,3 +1,7 @@
 pyyaml>=6
 openpyxl>=3.1   # 只在 import（导入 xlsx）时需要
 jsonschema>=4.18  # 可选
+pymongo>=4.6    # 生产事件库：只读连接 crawler_articles
+neo4j>=5.20     # 生产事件库：只读连接 EventCluster / EventMention / Episodic
+beautifulsoup4>=4.12  # 监测：Bing 兜底解析 / HTML 正文抽取
+mcp>=1.9,<2     # 监测：研究员 MCP 工具（FastMCP）；OAG API 不依赖它

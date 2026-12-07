@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""监测功能测试（临时库 + stub 搜索 / stub LLM；不发网络请求）。
+
+运行：.venv/bin/python tests/test_monitor.py
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from wlp.hub import store
+from wlp.api import App
+from wlp.agents.monitor import auth, collect, crosswalk, enrich, scheduler, schema, seed, synth, taxonomy
+from wlp.agents.monitor.query import MonitorReader
+from wlp.agents.monitor.search import (canonical_url, hamming, is_low_value, is_relevant, is_safe_url,
+                                simhash, title_norm)
+from wlp.platform import Platform
+
+RESULTS = []
+
+
+def case(name):
+    def deco(fn):
+        RESULTS.append((name, fn))
+        return fn
+    return deco
+
+
+TMP = Path(tempfile.mkdtemp()) / 'monitor_test.db'
+CON = store.connect(TMP)
+SEED = seed.import_all(CON)
+taxonomy.build_targets(CON)
+
+
+class StubLLM:
+    available = True
+    def __init__(self, chain_no=None):
+        self.chain_no = chain_no
+    def chat(self, purpose, messages, json_mode=False, max_tokens=None):
+        import re
+        user = messages[-1]['content']
+        if purpose == 'monitor_classify.v1':
+            iid = re.search(r'"id": "([^"]+)"', user).group(1)
+            cand = re.search(r'"candidates": (\[.*?\])\]', user)
+            no = self.chain_no
+            if no is None:
+                m = re.search(r'"no": (\d+)', user)
+                no = int(m.group(1)) if m else None
+            return dict(data={'items': [dict(id=iid, chain_no=no, category='企业动态', impact=8,
+                                              summary='测试摘要', industry_impact='测试影响',
+                                              zhejiang_impact='无直接浙江关联', quote='测试',
+                                              entities={})]}, model='stub', cached=False)
+        if purpose == 'monitor_causal.v1':
+            return dict(data={'chains': [dict(title='测试链', thesis='测试论点', steps=[
+                dict(role='触发', text='a', refs=['I1', 'I999']), dict(role='传导', text='b', refs=['I2']),
+                dict(role='兑现', text='c', refs=['I3'])], confidence=0.5, evidence_kind='narrative')]},
+                model='stub', cached=False)
+        return dict(data={'title': '测试简报', 'lead': '导语', 'points': [
+            dict(text='要点一', refs=['I1', 'I999']), dict(text='要点二', refs=['I2'])],
+            'trend': '趋势', 'risks': ['风险'], 'zhejiang': '无直接浙江关联', 'next': ['下一步']},
+            model='stub', cached=False)
+
+
+class FakeClient:
+    provider = 'deepseek'
+    def search(self, query, limit=6, since=None, default_date=None):
+        return [{'title': f'半导体材料与HBM最新进展 {query[:20]}', 'url': 'https://example.com/a?utm_source=x',
+                 'snippet': '半导体材料 HBM', 'summary': '摘要',
+                 'text': '半导体材料靶材与HBM供应链最新进展，出口管制升级。' * 20,
+                 'source': 'example', 'provider': 'deepseek_search', 'date': '2026-12-05',
+                 'published_at': '2026-12-05T00:00:00', 'published_date': '2026-12-05',
+                 'date_estimated': 0, 'score': 0.9},
+                {'title': '重复 URL 的同一篇', 'url': 'https://example.com/a?utm_campaign=y',
+                 'snippet': '半导体材料', 'summary': '摘要', 'text': '半导体材料靶材与HBM供应链最新进展。' * 20,
+                 'source': 'example', 'provider': 'deepseek_search', 'date': '2026-12-05',
+                 'published_at': '2026-12-05T00:00:00', 'published_date': '2026-12-05',
+                 'date_estimated': 0, 'score': 0.8}]
+    def fetch(self, url):
+        return '', ''
+
+
+@case('seed 335/8/10')
+def test_seed():
+    assert SEED['items'] == 335, SEED
+    assert SEED['causal'] == 8 and SEED['briefs'] == 10
+    assert CON.execute("SELECT COUNT(*) c FROM monitor_item WHERE origin='seed'").fetchone()['c'] == 335
+
+
+@case('seed 分类覆盖 335')
+def test_seed_class():
+    n = CON.execute("SELECT COUNT(*) c FROM monitor_classification WHERE method='seed'").fetchone()['c']
+    assert n == 335, n
+
+
+@case('schema WAL + FTS trigram')
+def test_schema():
+    assert CON.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
+    assert schema.fts_mode(CON) in ('trigram', 'unicode61', 'like')
+
+
+@case('URL 规范化 / 低价值 / 安全')
+def test_urls():
+    assert canonical_url('https://a.com/x?utm_source=q&b=2') == 'https://a.com/x?b=2'
+    assert canonical_url('https://a.com/x/') == 'https://a.com/x'
+    assert is_low_value('https://baike.baidu.com/item/x')
+    assert not is_safe_url('http://127.0.0.1/x')
+    assert is_safe_url('https://example.com/x')
+
+
+@case('SimHash 近似')
+def test_simhash():
+    a = '英伟达发布H200芯片，出口管制升级，供应链受到影响。' * 10
+    b = '英伟达发布H200芯片，出口管制升级，供应链受到影响！' * 10
+    ha, *ba = simhash(a); hb, *bb = simhash(b)
+    assert hamming(ha, hb) <= 3
+
+
+@case('查询计划 300 上限 + 结构')
+def test_plan():
+    plan = collect.plan_queries(CON, mode='daily', budget=300)
+    assert len(plan) == 300, len(plan)
+    kinds = {}
+    for p in plan:
+        kinds[p['kind']] = kinds.get(p['kind'], 0) + 1
+    assert kinds.get('chain') == 104, kinds
+    assert kinds.get('track') == 23, kinds
+    assert kinds.get('macro') == 20, kinds
+    assert len({p['query'] for p in plan}) == 300
+
+
+@case('采集去重 + 规则链接')
+def test_collect():
+    plan = [p for p in collect.plan_queries(CON, mode='daily', budget=300) if p['kind'] == 'chain' and p['ref'] == '18'][:1]
+    r = collect.run_plan(CON, plan, mode='daily', client=FakeClient(), linker=taxonomy.MonitorLinker(CON))
+    assert r['new'] in (0, 1), r
+    iid = CON.execute("SELECT id FROM monitor_item WHERE origin='web' ORDER BY created_at DESC LIMIT 1").fetchone()['id']
+    # 第二次同一 URL（不同 tracking 参数）应判重；换查询串避免命中 query_hash 断点跳过
+    plan2 = [dict(plan[0], query=plan[0]['query'] + ' 二次')]
+    r2 = collect.run_plan(CON, plan2, mode='daily', client=FakeClient(), linker=taxonomy.MonitorLinker(CON))
+    assert r2['new'] == 0 and r2['duplicate'] >= 1, r2
+    links = CON.execute("SELECT target_type,target_id FROM monitor_link WHERE item_id=?", (iid,)).fetchall()
+    assert any(x['target_type'] == 'chain' and x['target_id'] == '18' for x in links), [dict(x) for x in links]
+    return iid
+
+
+@case('分类：候选闭集 / quote / 数字校验')
+def test_classify():
+    iid = CON.execute("SELECT id FROM monitor_item WHERE origin='web' ORDER BY created_at DESC LIMIT 1").fetchone()['id']
+    cand = enrich._candidates(CON, iid)
+    assert cand, 'no candidates'
+    r = enrich.classify_pending(CON, StubLLM(chain_no=cand[0]['no']), ids=[iid])
+    assert r['classified'] == 1, r
+    row = CON.execute('SELECT * FROM monitor_classification WHERE item_id=?', (iid,)).fetchone()
+    assert row and row['method'] == 'llm' and row['impact'] == 8
+    # 非法链号 -> 丢弃并回退规则（先清掉当前分类，强制重跑）
+    CON.execute('DELETE FROM monitor_classification WHERE item_id=?', (iid,))
+    enrich.classify_pending(CON, StubLLM(chain_no=9999), ids=[iid])
+    row2 = CON.execute('SELECT * FROM monitor_classification WHERE item_id=?', (iid,)).fetchone()
+    assert 'chain_not_candidate' in (row2['dropped_json'] or '')
+
+
+@case('读者分页 / 搜索 2 字回退')
+def test_reader():
+    r = MonitorReader(TMP)
+    try:
+        d1 = r.items(limit=5)
+        assert len(d1['items']) == 5 and d1['next_cursor']
+        d2 = r.items(limit=5, cursor=d1['next_cursor'])
+        assert d1['items'][0]['id'] != d2['items'][0]['id']
+        dq = r.items(q='芯片', limit=5)
+        assert dq['count'] > 0, '2 字中文查询应回退 LIKE'
+        assert r.item(d1['items'][0]['id'])['title']
+        assert r.chains()['chains'][0]['name']
+        assert r.briefs()['count'] == 10
+    finally:
+        r.close()
+
+
+@case('OAG Key / 鉴权 / 限流基础')
+def test_auth():
+    con = auth.connect(TMP)
+    try:
+        k, raw = auth.create_key(con, 'tester')
+        assert raw.startswith('mo_')
+        row = auth.verify(con, 'Bearer ' + raw)
+        assert row and row['id'] == k['id']
+        try:
+            auth.verify(con, 'Bearer bad')
+            assert False
+        except auth.AuthError:
+            pass
+        assert auth.revoke(con, k['id'])
+        try:
+            auth.verify(con, 'Bearer ' + raw)
+            assert False
+        except auth.AuthError:
+            pass
+    finally:
+        con.close()
+
+
+@case('OAG API 信封 + 非法 Key')
+def test_api():
+    con = auth.connect(TMP)
+    k, raw = auth.create_key(con, 'api-test')
+    con.close()
+    app = App(Platform(TMP))
+    env = app.route('GET', '/api/oag/v1/items', {'limit': ['2']}, {}, headers={'Authorization': 'Bearer ' + raw}, basic_ok=False)
+    assert env['data']['count'] == 2 and env['error'] is None
+    try:
+        app.route('GET', '/api/oag/v1/items', {}, {}, headers={}, basic_ok=False)
+        assert False
+    except auth.AuthError:
+        pass
+    ov = app.route('GET', '/api/monitor/overview', {}, {}, basic_ok=True)
+    assert ov['total'] >= 335
+
+
+@case('调度租约')
+def test_lease():
+    con = store.connect(TMP)
+    assert scheduler.acquire(con, 'test', 'a', 60)
+    assert not scheduler.acquire(con, 'test', 'b', 60)
+    scheduler.release(con, 'test', 'a')
+    assert scheduler.acquire(con, 'test', 'b', 60)
+    scheduler.release(con, 'test', 'b')
+    con.close()
+
+
+@case('因果链引用校验')
+def test_causal():
+    from datetime import date
+    today = date.today().isoformat()
+    CON.execute("""UPDATE monitor_item SET origin='web', published_date=?, published_at=?
+                   WHERE id IN (SELECT id FROM monitor_item WHERE origin='seed' ORDER BY id DESC LIMIT 6)""", (today, today + 'T00:00:00'))
+    CON.commit()
+    r = synth.synthesize_causal(CON, StubLLM(), days=90)
+    assert r['chains'] == 1, r
+    row = CON.execute("SELECT steps_json FROM monitor_causal WHERE source='platform' ORDER BY created_at DESC LIMIT 1").fetchone()
+    steps = json.loads(row['steps_json'])
+    assert all(not r.startswith('I') for s in steps for r in s['refs']), steps
+    assert 'I999' not in row['steps_json']
+
+
+@case('简报引用校验')
+def test_brief():
+    r = synth.daily_briefs(CON, StubLLM())
+    assert r['briefs'] >= 1, r
+    row = CON.execute("SELECT points_json FROM monitor_brief WHERE source='platform' ORDER BY created_at DESC LIMIT 1").fetchone()
+    assert 'I999' not in row['points_json']
+    p = json.loads(row['points_json'])
+    refs = [r for e in p.get('events') or [] for r in e.get('refs') or []]
+    assert refs and all(r.startswith(('D', 'R4-')) for r in refs), refs
+
+
+@case('不改平台 identity / world_version')
+def test_no_platform_mutation():
+    w1 = store.World(CON).version
+    cw1 = store.World(CON).crosswalk_version
+    before = CON.execute('SELECT COUNT(*) c FROM identity').fetchone()['c']
+    crosswalk.build(CON)
+    taxonomy.build_targets(CON)
+    assert store.World(CON).version == w1
+    assert store.World(CON).crosswalk_version == cw1
+    assert CON.execute('SELECT COUNT(*) c FROM identity').fetchone()['c'] == before
+
+
+@case('保留清理')
+def test_maintain():
+    from wlp.agents.monitor import maintain
+    r = maintain.run(CON)
+    assert 'content_cleared' in r
+
+
+@case('MCP 工具注册')
+def test_mcp():
+    try:
+        from wlp.agents.monitor import mcp_server
+    except Exception:
+        return
+    import asyncio
+    mcp = mcp_server.create_server()
+    tools = asyncio.run(mcp.list_tools())
+    assert len(tools) == 12, [t.name for t in tools]
+
+
+def main():
+    failed = 0
+    for name, fn in RESULTS:
+        try:
+            fn()
+            print(f'  ok   {name}')
+        except Exception as exc:
+            failed += 1
+            import traceback
+            print(f'  FAIL {name}: {type(exc).__name__}: {exc}')
+            traceback.print_exc()
+    print(f'\n{len(RESULTS) - failed}/{len(RESULTS)} passed')
+    shutil.rmtree(TMP.parent, ignore_errors=True)
+    raise SystemExit(1 if failed else 0)
+
+
+if __name__ == '__main__':
+    main()

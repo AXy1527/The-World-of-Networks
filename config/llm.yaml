@@ -19,3 +19,7 @@ uses:            # 各处是否启用（未配置密钥时全部视为关闭）
   explain: true      # 推演：影响结果解读
   brief: true        # 分析：态势简报
   swarm: true        # 推演：多主体推演（主体画像 / 决策 / 访谈 / 报告智能体）
+  monitor_classify: true  # 监测：批量分类/影响力/摘要
+  monitor_causal: true    # 监测：因果链合成
+  monitor_brief: true     # 监测：日报/简报
+  monitor_crosswalk: true # 监测：口径对照候选（暂未调用）

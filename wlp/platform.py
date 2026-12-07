@@ -35,7 +35,7 @@ from wlp.hub import scenario as SC
 from wlp.hub import sim
 from wlp.hub.events import EventHub
 from wlp.hub.store import RUNTIME_TABLES, World, connect, guard_hypothesis, meta_get, meta_set
-from wlp.util import digest
+from wlp.util import DB_PATH, digest
 
 AT = '2026-12-01T10:00:00+08:00'
 STOPS = [('本体：不可推演', lambda sc, s: sc['mapping']['simulable'] == 'no'),
@@ -55,6 +55,7 @@ class Platform:
     RUNTIME_TABLES = RUNTIME_TABLES
 
     def __init__(self, db=None):
+        self.db_path = db or DB_PATH
         self.con = connect(db)
         self.lock = threading.RLock()
         self.reload()

@@ -61,10 +61,14 @@ CASES = [('D0605', 'supply_cut', 0.75, 3, -1), ('D0604', 'supply_cut', 0.5, 6, -
 def _copy_db():
     """测试用临时库：中枢库 + 编排库一起复制（编排库与中枢库分开存放）"""
     from wlp.util import orch_path
+    import sqlite3
     tmp = Path(tempfile.mkdtemp()) / 'w.db'
-    shutil.copy(store.DB_PATH, tmp)
-    if orch_path(store.DB_PATH).exists():
-        shutil.copy(orch_path(store.DB_PATH), orch_path(tmp))
+    # 库是 WAL 模式：最新写入可能还在 -wal 文件里，直接复制主文件会丢数据 → 用 SQLite backup 接口复制
+    for src, dst in ((store.DB_PATH, tmp), (orch_path(store.DB_PATH), orch_path(tmp))):
+        if Path(src).exists():
+            a, b = sqlite3.connect(src), sqlite3.connect(dst)
+            a.backup(b)
+            a.close(); b.close()
     return tmp
 
 
@@ -345,7 +349,8 @@ def _():
     main = {r['name'] for r in P.con.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
     orch = {r['name'] for r in P.con.execute("SELECT name FROM orch.sqlite_master WHERE type='table'")}
     tabs = main | orch
-    assert tabs <= set(store.TABLE_ZONE), f'未登记分区的表：{tabs - set(store.TABLE_ZONE)}'
+    tabs -= {'sqlite_sequence'}                      # SQLite 系统表
+    assert all(store.zone_of(t) for t in tabs), f'未登记分区的表：{[t for t in tabs if not store.zone_of(t)]}'
     assert orch == set(store.ZONES['agents']) and not main & orch, f'编排层应在独立的 orchestration 库：main∩orch={main & orch}'
     assert not {'signal', 'outcome', 'finding', 'onto_event', 'swarm_sim'} & tabs, '旧运行时表应已迁移'
     for sql in ("UPDATE identity SET status='x' WHERE 0", 'DELETE FROM event WHERE 0', "INSERT INTO concept(id) VALUES('x')"):
@@ -365,7 +370,7 @@ def _():
     rec = P.base.get('awareness.clusters', 'evc-demo-reducer-halt-001')
     direct = P.event_agent.perceive('awareness.clusters', rec, e['admitted_at'])
     assert direct == P.signal(e['id']), '中枢事件 + 智能体记忆重组的信号应与感知直接产出逐字一致'
-    return f"{len(tabs)} 张表（中枢库 {len(main)} · 编排库 {len(orch)}）：" + ' · '.join(f"{z} {sum(1 for t in tabs if store.TABLE_ZONE[t] == z)}" for z in store.ZONES)
+    return f"{len(tabs)} 张表（中枢库 {len(main)} · 编排库 {len(orch)}）：" + ' · '.join(f"{z} {sum(1 for t in tabs if store.zone_of(t) == z)}" for z in store.ZONES)
 
 
 @case('本体：事件词表 24 类在产业事件本体中全部有定义；simulable 取值是字符串')

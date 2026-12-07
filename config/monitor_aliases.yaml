@@ -1,0 +1,150 @@
+# 英文/全球检索别名与宏观查询。平台本体是中文命名，英文查询靠这一层补全球覆盖。
+# chains 的 key 用去掉“产业链”后缀的链名；没有列出时只用中文查询。
+
+version: monitor_aliases_v1
+
+chains:
+  封装测试: advanced packaging and testing semiconductor
+  半导体材料: semiconductor materials
+  半导体装备: semiconductor equipment
+  晶圆制造: semiconductor wafer fabrication
+  EDA与IP核: EDA and semiconductor IP
+  AI计算芯片: AI accelerator chip GPU
+  前沿新型AI芯片: next-generation AI chip
+  AI存储芯片: AI memory chip HBM
+  AI服务器部件与加速模组: AI server components accelerator module
+  AI服务器整机与超节点系统: AI server supernode
+  AI互连模组: AI interconnect module optical
+  AI互连器件: AI interconnect device
+  光子材料: photonic materials
+  高速交换设备: high-speed network switch AI
+  智算冷却温控系统: AI data center liquid cooling
+  智算供配电及储能系统: AI data center power supply energy storage
+  智算云平台: AI cloud computing platform
+  智算Fabric网络软件: AI fabric network software
+  算力互联互通服务: AI compute interconnect service
+  算力基础资源服务: AI compute infrastructure service
+  大数据基础平台: big data platform
+  数据库: database
+  数据标注合成服务: data labeling synthetic data
+  数据交易经纪服务: data marketplace
+  隐私计算: privacy computing
+  区块链: blockchain
+  数据跨境流通服务: cross-border data flow
+  语言基础模型: foundation language model LLM
+  多模态基础模型: multimodal foundation model
+  视觉基础模型: vision foundation model
+  代码基础模型: code foundation model
+  物理世界基础模型: world model physical AI
+  MaaS模型即服务: model as a service MaaS
+  大模型推理引擎: LLM inference engine
+  模型开发工具链: LLM development toolchain
+  开源模型生态: open source model ecosystem
+  模型安全与治理: AI model safety governance
+  智能体平台: AI agent platform
+  企业智能体: enterprise AI agent
+  智能体互联网（IoA）: Internet of Agents IoA
+  行业智能体: industry AI agent
+  具身智能操作系统: embodied AI operating system
+  机器人灵巧手: robotic dexterous hand
+  机器人本体与系统集成: humanoid robot
+  机器人多模态感知系统: robot multimodal perception
+  机器人一体化关节模组: robot joint module actuator
+  智能眼镜与XR终端: AI glasses XR
+  AI手机: AI smartphone
+  AI计算机: AI PC
+  智能汽车: intelligent connected vehicle autonomous driving
+  智能无人机: AI drone
+  智能医疗终端: AI medical device
+  智能传感器: smart sensor
+  智能显示器件: smart display
+  智能家居终端: smart home AI
+  视觉智能终端: vision AI terminal
+  智能穿戴终端: wearable AI device
+  端侧AI基础中间件: edge AI middleware
+  端侧OS与适配框架: edge AI operating system
+
+macro:
+  - 美国 对华 AI 芯片 出口管制 最新
+  - EU AI Act 人工智能 监管 最新
+  - 美国 AI 行政令 监管 最新
+  - 中国 人工智能 政策 最新
+  - 中国 数据要素 数据产权 最新
+  - 中国 算力 基础设施 政策 最新
+  - 全球 AI 融资 并购 最新
+  - OpenAI Anthropic 融资 最新
+  - NVIDIA AI chip China export control
+  - HBM CoWoS advanced packaging supply
+  - AI data center power constraint
+  - open source LLM release
+  - AI safety evaluation regulation
+  - humanoid robot mass production
+  - AI glasses shipments
+  - autonomous driving regulation
+  - AI agent enterprise adoption
+  - AI token price decline
+  - sovereign AI compute investment
+  - semiconductor equipment export restrictions
+
+zhejiang:
+  - 浙江 人工智能 产业 政策 最新
+  - 杭州 人工智能 企业 动态
+  - 浙江 算力 智算中心 最新
+  - 浙江 具身智能 机器人 最新
+  - 浙江 大模型 企业 最新
+
+enterprises:
+  NVIDIA: NVIDIA
+  英伟达: NVIDIA
+  AMD: AMD
+  Intel: Intel
+  TSMC: TSMC
+  台积电: TSMC
+  ASML: ASML
+  Samsung: Samsung Electronics
+  三星: Samsung Electronics
+  SK海力士: SK Hynix
+  Micron: Micron
+  美光: Micron
+  OpenAI: OpenAI
+  Anthropic: Anthropic
+  Google: Google DeepMind
+  谷歌: Google DeepMind
+  Microsoft: Microsoft
+  微软: Microsoft
+  Meta: Meta AI
+  Amazon: AWS AI
+  亚马逊: AWS AI
+  Apple: Apple AI
+  苹果: Apple AI
+  华为: Huawei
+  阿里巴巴: Alibaba
+  阿里云: Alibaba Cloud
+  腾讯: Tencent
+  百度: Baidu
+  字节跳动: ByteDance
+  深度求索: DeepSeek
+  DeepSeek: DeepSeek
+  月之暗面: Moonshot AI Kimi
+  智谱: Zhipu AI
+  商汤: SenseTime
+  科大讯飞: iFlytek
+  宇树科技: Unitree Robotics
+  云深处: DEEP Robotics
+  大疆: DJI
+  寒武纪: Cambricon
+  海光: Hygon
+  中芯国际: SMIC
+  长鑫存储: ChangXin Memory
+  长江存储: YMTC
+  北方华创: NAURA
+  中微公司: AMEC
+  中际旭创: Innolight
+  新易盛: Eoptolink
+  工业富联: Foxconn Industrial Internet
+  联想: Lenovo
+  小米: Xiaomi
+  比亚迪: BYD
+  特斯拉: Tesla
+  Figure: Figure AI
+  波士顿动力: Boston Dynamics

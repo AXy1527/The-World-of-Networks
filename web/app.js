@@ -15,8 +15,10 @@
   const n0 = (x) => Number(x || 0).toLocaleString('zh-CN');
   const day = (s) => String(s || '').slice(0, 10);
   const toast = (t) => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2800); };
+  // /world/ 反向代理部署时 API 也要带同样的前缀；直接访问根路径时保持 /api。
+  const BASE = location.pathname.startsWith('/world') ? '/world' : '';
   async function api(path, body) {
-    const r = await fetch('/api' + path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await fetch(BASE + '/api' + path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.status);
     return j;
@@ -27,7 +29,9 @@
   const ENGINES = [['S1', 'supply_cut', '供给中断', -1], ['S3', 'supply_cut', '产能收缩', -1], ['S2', 'capacity_expand', '产能扩张', 1], ['D1', 'demand_shift', '需求扩张', 1],
     ['D2', 'demand_shift', '需求收缩', -1], ['T1', 'tech_substitution', '技术替代', 1], ['P1', 'policy_support', '政策扶持', 1], ['L1', 'firm_migration', '产能迁移', -1]];
 
-  const S = { view: 'events', ev: { tier: 'all', type: '', q: '', sel: null }, node: '4.22.106', out: null, what: null, pl: null, cache: {}, replay: null, gov: 'candidate' };
+  const S = { view: 'events', ev: { tier: 'all', type: '', q: '', sel: null }, node: '4.22.106', out: null, what: null, pl: null, cache: {}, replay: null, gov: 'candidate',
+    mon: { tab: 'overview', q: '', from: '', to: '', board: '', track: '', chain: '', category: '', impact: '', origin: '', node: '', days: 30,
+      cursor: null, nextCursor: null, selected: null, chainNo: null, briefId: null, newKey: null } };
   const cache = async (k, f) => (S.cache[k] = S.cache[k] || (await f()));
   const invalidate = (...ks) => { if (!ks.length) S.cache = {}; else ks.forEach((k) => delete S.cache[k]); };
 
@@ -569,8 +573,176 @@
           `<div class="tree-l2">${esc(b.name)}</div><div>${w.tree.filter((t) => t.level === 3 && t.parent === b.code).map((t) => `<span class="l3 ${t.concepts ? 'has' : ''}" data-node="${esc(t.code)}">${esc(t.name)}<b>${t.firms}</b></span>`).join('')}</div>`).join('')).join('')}</div>`;
   }
 
+  /* =================================================================== AI 态势监测 */
+  const MON_TABS = [['overview', '总览'], ['items', '态势清单'], ['chains', '产业链跟踪'], ['causal', '因果链'], ['briefs', '产业简报'], ['runs', '采集运行']];
+  const BC = { '大算力': 'var(--event)', '大数据': 'var(--accent)', '大模型': 'var(--sim)', '智能终端': 'var(--plan)', '宏观专项': 'var(--warn)' };
+  const monImp = (n) => n == null ? '<span class="pill">影响力 —</span>' : `<span class="pill ${n >= 8 ? 'neg' : n >= 6 ? 'warn' : 'acc'}">影响力 ${n}</span>`;
+  const monTabBar = () => `<div class="mon-tabs">${MON_TABS.map(([k, l]) => `<button class="${S.mon.tab === k ? 'on' : ''}" data-mon-tab="${k}">${l}</button>`).join('')}</div>`;
+
+  async function vMonitor() {
+    const M = S.mon;
+    const chains = await cache('monChains', () => api('/monitor/chains?days=30'));
+    let body = '';
+    if (M.tab === 'overview') body = await monOverview();
+    else if (M.tab === 'items') body = await monItems(chains);
+    else if (M.tab === 'chains') body = await monChains(chains);
+    else if (M.tab === 'causal') body = await monCausal();
+    else if (M.tab === 'briefs') body = await monBriefs();
+    else body = await monRuns(chains);
+    return head('var(--event)', '态势感知 · 本体驱动', 'AI 态势监测',
+      '以平台本体的 104 条产业链、1,756 个链节点、6,831 家企业为关注点，每天全网检索、去重、归链；动态按产业链组织，再合成因果链和产业简报。研究员可通过 OAG API / MCP 直接查这份动态库。',
+      `<button class="btn" data-mon-run="daily">立即采集</button><button class="btn ai" data-mon-synth="brief">生成日报</button>`) + monTabBar() + body;
+  }
+
+  async function monOverview() {
+    const [ov, top, causal] = await Promise.all([
+      api('/monitor/overview'),
+      api('/monitor/items?min_impact=8&limit=8'),
+      api('/monitor/causal?days=30&limit=3'),
+    ]);
+    const max = Math.max(1, ...ov.trend.map((x) => x.items || 0));
+    const spark = ov.trend.slice(-30).map((x) => `<div class="mon-bar" title="${esc(x.day)}：${x.items} 条动态"><i style="height:${Math.max(3, (x.items / max) * 100)}%"></i></div>`).join('');
+    const boards = ov.by_board.map((b) => `<div class="mon-brow"><span>${esc(b.board)}</span><div class="bar"><i style="width:${Math.min(100, (b.items / Math.max(1, ...ov.by_board.map((x) => x.items))) * 100)}%;background:${BC[b.board] || 'var(--accent)'}"></i></div><b class="tn">${n0(b.items)}</b></div>`).join('');
+    const latest = top.items.map(monCard).join('') || '<div class="empty">还没有高影响动态</div>';
+    const cc = causal.chains.map(monCausalCard).join('') || '<div class="empty">因果链会在积累到足够高影响动态后生成</div>';
+    return `${ov.seed && ov.seed.items ? `<div class="note">当前 ${n0(ov.seed.items)} 条是老师报告种子（仅作演示与对照，未逐条核验）；平台检索动态 ${n0(ov.live)} 条。${ov.last_run ? `最近一次采集：${esc(day(ov.last_run.started_at))} · ${esc(ov.last_run.status)}` : ''}</div>` : ''}
+      <div class="grid g4" style="margin:14px 0 16px">
+        ${kpi('var(--event)', '今日新增', n0(ov.recent), '按 first_seen 计')}
+        ${kpi('var(--event)', '近 30 天动态', n0(ov.window), '全部来源合计')}
+        ${kpi('var(--neg)', '高影响（≥8）', n0(ov.high_impact), '近 30 天 · 待人工复核')}
+        ${kpi('var(--accent)', '覆盖产业链', `${n0(ov.covered_chains)}<small>/${ov.chains}</small>`, `覆盖链节点 ${n0(ov.covered_nodes)}/${n0(ov.nodes)} · 企业 ${n0(ov.covered_enterprises)}/${n0(ov.enterprises)}`)}
+      </div>
+      <div class="split-r"><div class="stack">
+        <div class="card"><h3>30 天动态趋势<small>每日入库（按发布时间）</small></h3><div class="mon-spark">${spark || '<div class="empty">暂无趋势</div>'}</div></div>
+        <div class="card"><h3>板块分布<small>近 30 天 · 按链归属去重</small></h3>${boards || '<div class="empty">暂无</div>'}</div>
+        <div class="card"><h3>最新高影响动态<small>影响力 ≥8 · 点击看详情</small><span class="r"><a data-mon-tab="items">全部动态 →</a></span></h3>${latest}</div>
+      </div><div class="stack">
+        <div class="card"><h3>最新因果链<small>假设性质，引用可回查</small><span class="r"><a data-mon-tab="causal">全部 →</a></span></h3>${cc}</div>
+        <div class="card"><h3>采集与质量</h3><div class="kv"><span>待分类</span><span class="tn">${n0(ov.pending)}</span><span>最近运行</span><span>${ov.last_run ? esc(ov.last_run.started_at) + ' · ' + esc(ov.last_run.status) : '—'}</span><span>种子 / 实时</span><span class="tn">${n0(ov.seed && ov.seed.items)} / ${n0(ov.live)}</span></div>
+          <div class="row" style="margin-top:12px"><button class="btn sm" data-mon-tab="runs">查看采集运行 →</button></div></div>
+      </div></div>`;
+  }
+
+  function monCard(r) {
+    return `<div class="mon-item ${r.id === S.mon.selected ? 'cur' : ''}" data-mon-item="${esc(r.id)}">
+      <div class="m"><span class="tn">${esc(day(r.published_date))}</span><span class="pill">${esc(r.category || '未分类')}</span>${monImp(r.impact)}${r.origin === 'seed' ? '<span class="pill line">种子</span>' : ''}<span class="sp"></span><span class="muted xs">${esc(r.source || '')}</span></div>
+      <div class="t">${esc(r.title)}</div>
+      <div class="s">${esc((r.summary || r.excerpt || '').slice(0, 180))}</div>
+      <div class="c">${(r.chains || []).slice(0, 3).map((c) => `<span class="chip">${esc(c.name)}</span>`).join('')}</div></div>`;
+  }
+
+  async function monItems(chains) {
+    const M = S.mon;
+    const qs = new URLSearchParams({ limit: '30' });
+    ['q', 'from', 'to', 'board', 'track', 'chain', 'category', 'min_impact', 'origin', 'node'].forEach((k) => { if (M[k]) qs.set(k, M[k]); });
+    if (M.cursor) qs.set('cursor', M.cursor);
+    const d = await api('/monitor/items?' + qs);
+    M.nextCursor = d.next_cursor;
+    const selId = M.selected && d.items.find((x) => x.id === M.selected) ? M.selected : (d.items[0] && d.items[0].id);
+    M.selected = selId || null;
+    const det = selId ? await api('/monitor/items/' + encodeURIComponent(selId)) : null;
+    const boards = [...new Set(chains.chains.map((x) => x.board))];
+    const tracks = [...new Set(chains.chains.map((x) => x.track))];
+    return `<div class="card mon-filter"><div class="row">
+      <div class="search" style="width:240px"><input type="search" id="monQ" placeholder="搜索标题 / 摘要 / 正文" value="${esc(M.q)}" /></div>
+      <input type="date" id="monFrom" value="${esc(M.from)}" title="开始日期" /><input type="date" id="monTo" value="${esc(M.to)}" title="结束日期" />
+      <select id="monBoard" style="width:110px"><option value="">全部板块</option>${boards.map((b) => `<option ${b === M.board ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
+      <select id="monTrack" style="width:140px"><option value="">全部赛道</option>${tracks.map((t) => `<option ${t === M.track ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <select id="monChain" style="width:190px"><option value="">全部产业链</option>${chains.chains.map((c) => `<option value="${c.no}" ${String(c.no) === String(M.chain) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <select id="monCategory" style="width:120px"><option value="">全部类别</option>${['企业动态', '产品发布', '技术突破', '政策监管', '资本并购', '出口管制', '数据制度', '行业动态'].map((c) => `<option ${c === M.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <select id="monImpact" style="width:120px"><option value="">全部影响力</option>${[[8, '≥8 高影响'], [6, '≥6'], [4, '≥4']].map(([v, l]) => `<option value="${v}" ${String(v) === String(M.impact) ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <select id="monOrigin" style="width:100px"><option value="">全部来源</option><option value="web" ${M.origin === 'web' ? 'selected' : ''}>平台检索</option><option value="seed" ${M.origin === 'seed' ? 'selected' : ''}>老师种子</option></select>
+      <button class="btn sm ghost" data-mon-reset="1">清空</button>
+    </div>${M.node ? `<div class="note acc" style="margin-top:10px">只显示命中节点 <b>${esc(M.node)}</b> 的动态 <a data-mon-reset="1">清除</a></div>` : ''}</div>
+    <div class="split" style="margin-top:14px"><div class="mon-list">${d.items.map(monCard).join('') || '<div class="empty">没有符合条件的动态</div>'}
+      <div class="row" style="margin-top:12px"><span class="sp"></span>${M.cursor ? '<button class="btn sm" data-mon-page="latest">回到最新</button>' : ''}<button class="btn sm" data-mon-page="next" ${d.next_cursor ? '' : 'disabled'}>下一页 →</button></div></div>
+      <div class="sticky">${det ? monDetail(det) : '<div class="card empty">选择左侧一条动态查看详情</div>'}</div></div>`;
+  }
+
+  function monDetail(d) {
+    const chains = d.chains || [], nodes = d.nodes || [], ents = d.enterprises || [];
+    return `<div class="card fade mon-detail"><div class="row"><span class="pill">${esc(d.category || '未分类')}</span>${monImp(d.impact)}${d.origin === 'seed' ? '<span class="pill line">老师报告种子</span>' : '<span class="pill acc">平台检索</span>'}<span class="sp"></span><span class="muted xs">${esc(d.class_method || '')}</span></div>
+      <h2>${esc(d.title)}</h2>
+      <div class="kv"><span>发布时间</span><span class="tn">${esc(d.published_date || '—')}${d.date_estimated ? '（估算）' : ''}</span><span>来源</span><span>${esc(d.source || '—')}${d.url ? ` · <a href="${esc(d.url)}" target="_blank" rel="noopener">原文</a>` : ''}</span>
+        <span>产业链</span><span>${chains.map((c) => `<a class="chip" data-mon-chain="${c.no}">${esc(c.name)}</a>`).join('') || '未归类'}</span>
+        <span>链节点</span><span>${nodes.slice(0, 5).map((n) => `<span class="chip">${esc(n.name)}</span>`).join('') || '—'}</span>
+        <span>企业</span><span>${ents.slice(0, 5).map((e) => `<span class="chip">${esc(e.name)}</span>`).join('') || '—'}</span></div>
+      ${d.summary ? `<div class="mon-sum">${esc(d.summary)}</div>` : ''}
+      ${d.industry_impact ? `<div class="mon-line"><b>产业影响：</b>${esc(d.industry_impact)}</div>` : ''}
+      ${d.zhejiang_impact ? `<div class="mon-line"><b>对浙江：</b>${esc(d.zhejiang_impact)}</div>` : ''}
+      ${d.content ? `<div class="quote" style="max-height:220px;overflow:auto;margin-top:12px">${esc(d.content.slice(0, 1200))}${d.content.length > 1200 ? '…' : ''}</div>` : ''}
+      <div class="muted xs" style="margin-top:10px">${esc(d.provider || '')} · ${esc(d.content_source || '')} · 知识状态 ${esc(d.knowledge_status || '—')}${d.duplicate_count ? ' · 另有 ' + d.duplicate_count + ' 条转载' : ''}</div>
+      ${(d.dropped_json && d.dropped_json !== '[]') ? `<div class="note neg" style="margin-top:10px">校验丢弃：${esc(d.dropped_json)}</div>` : ''}</div>`;
+  }
+
+  async function monChains(chains) {
+    const M = S.mon;
+    const list = chains.chains.filter((c) => (!M.board || c.board === M.board) && (!M.track || c.track === M.track));
+    const det = M.chainNo ? await api('/monitor/chains/' + M.chainNo + '?days=' + M.days) : null;
+    const boards = [...new Set(chains.chains.map((x) => x.board))];
+    const tracks = [...new Set(chains.chains.filter((x) => !M.board || x.board === M.board).map((x) => x.track))];
+    const covered = det ? det.nodes.filter((n) => n.items > 0).length : 0;
+    return `<div class="card mon-filter"><div class="row"><select id="monBoard" style="width:120px"><option value="">全部板块</option>${boards.map((b) => `<option ${b === M.board ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
+      <select id="monTrack" style="width:150px"><option value="">全部赛道</option>${tracks.map((t) => `<option ${t === M.track ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <select id="monDays" style="width:120px">${[[7, '近 7 天'], [30, '近 30 天'], [90, '近 90 天']].map(([v, l]) => `<option value="${v}" ${v === M.days ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <span class="sp"></span><span class="muted sm">${list.length} 条链 · 点击查看节点覆盖</span></div></div>
+      <div class="split" style="margin-top:14px"><div class="mon-chain-list">${list.map((c) => `<div class="mon-chain ${c.no === M.chainNo ? 'cur' : ''}" data-mon-chain="${c.no}">
+        <div class="row"><span class="pill" style="background:var(--sunk);color:${BC[c.board] || 'var(--accent)'}">${esc(c.board)}</span><span class="muted xs">${esc(c.track)}</span><span class="sp"></span><span class="tn">${n0(c.items)}</span><span class="muted xs">条</span></div>
+        <div class="nm">${esc(c.name)}</div><div class="m">${esc(c.tier || '')}${c.high_impact ? ` · 高影响 ${c.high_impact}` : ''}</div></div>`).join('') || '<div class="empty">没有符合条件的链</div>'}</div>
+      <div class="sticky">${det ? `<div class="card fade"><div class="row"><span class="pill">${esc(det.chain.board)}</span><span class="muted sm">${esc(det.chain.track)} · ${esc(det.chain.tier || '')}</span></div><h2>${esc(det.chain.name)}</h2>
+        <div class="kv"><span>节点覆盖</span><span class="tn">${covered}/${det.nodes.length} 个节点在近 ${det.window_days} 天有动态</span><span>链内动态</span><span class="tn">${det.items.length}</span><span>目标</span><span>${esc(det.chain.target || '—')}</span></div>
+        <div class="scroll" style="max-height:420px;margin-top:12px"><table><thead><tr><th>链节点</th><th>类别</th><th class="num">动态</th><th>最新</th></tr></thead>${det.nodes.map((n) => `<tr class="${n.items ? 'has' : 'gap'}" data-mon-node="${esc(n.key)}"><td><b>${esc(n.short || n.name)}</b></td><td class="sm">${esc(n.category || '')}</td><td class="num tn">${n.items || 0}</td><td class="muted xs">${esc(n.latest || '—')}</td></tr>`).join('')}</table></div>
+        <div class="sec-h" style="margin-top:14px">链内最新动态</div>${det.items.slice(0, 10).map(monCard).join('') || '<div class="empty">暂无</div>'}</div>` : '<div class="card empty">选择左侧一条产业链</div>'}</div></div>`;
+  }
+
+  function monCausalCard(c) {
+    const steps = (c.steps || []).map((s) => `<div class="mon-step"><span class="role">${esc(s.role || '步骤')}</span><div>${esc(s.text || '')}<div class="refs">${(s.refs || []).map((r) => /^(R4-|D)/.test(r) ? `<a data-mon-item="${esc(r)}">${esc(r)}</a>` : `<span class="ref">${esc(r)}</span>`).join(' ')}</div></div></div>`).join('');
+    return `<div class="card mon-causal"><h3>${esc(c.title || c.id)}<small>${esc(c.window_from || '')} ~ ${esc(c.window_to || '')} · ${esc(c.source || '')}</small></h3><p class="ink2">${esc(c.thesis || '')}</p>${steps}<div class="muted xs" style="margin-top:8px">证据类型 ${esc(c.evidence_kind || '—')} · 状态 ${esc(c.status || '—')} · 知识状态 I（推断）</div></div>`;
+  }
+
+  async function monCausal() {
+    const d = await api('/monitor/causal?days=90&limit=30');
+    return `<div class="row" style="margin-bottom:14px"><span class="muted sm">因果链是“触发—传导—兑现”的假设，引用动态可在下方回查；不当作已证实因果。</span><span class="sp"></span><button class="btn ai sm" data-mon-synth="synth">重新合成</button></div>${d.chains.map(monCausalCard).join('') || '<div class="card empty">还没有因果链。先积累高影响动态，再点“重新合成”。</div>'}`;
+  }
+
+  async function monBriefs() {
+    const M = S.mon;
+    const d = await api('/monitor/briefs?limit=30');
+    const bid = M.briefId || (d.briefs[0] && d.briefs[0].id);
+    const det = bid ? await api('/monitor/briefs/' + encodeURIComponent(bid)) : null;
+    M.briefId = bid;
+    return `<div class="row" style="margin-bottom:14px"><span class="muted sm">日报由当日动态生成；老师报告种子以“seed”展示，引用标签未映射。</span><span class="sp"></span><button class="btn ai sm" data-mon-synth="brief">生成日报</button></div>
+      <div class="split"><div class="mon-list">${d.briefs.map((b) => `<div class="mon-item ${b.id === bid ? 'cur' : ''}" data-mon-brief="${esc(b.id)}"><div class="m"><span class="pill">${esc(b.kind)}</span><span class="tn">${esc(b.window_from || '')} ~ ${esc(b.window_to || '')}</span>${b.source === 'r4_seed' ? '<span class="pill line">老师种子</span>' : ''}</div><div class="t">${esc(b.title)}</div></div>`).join('') || '<div class="empty">还没有简报</div>'}</div>
+      <div class="sticky">${det ? monBriefDetail(det) : '<div class="card empty">选择左侧一篇简报</div>'}</div></div>`;
+  }
+
+  function monBriefDetail(d) {
+    const p = Array.isArray(d.points) ? { sections: d.points } : (d.points || {});
+    const refLink = (r) => /^(R4-|D)/.test(r) ? `<a class="ref" data-mon-item="${esc(r)}">${esc(r)}</a>` : `<span class="ref">${esc(r)}</span>`;
+    const sections = (p.sections || []).map((s) => `<div class="mon-line"><b>${esc(s.heading || '')}：</b>${esc(s.text || '')}${(s.refs || []).length ? `<div class="refs">${s.refs.map(refLink).join(' ')}</div>` : ''}</div>`).join('');
+    const events = (p.events || []).map((e) => `<div class="mon-step"><span class="role">${esc(e.date || '')}</span><div>${esc(e.text || '')}<div class="refs">${(e.refs || []).map(refLink).join(' ')}</div></div></div>`).join('');
+    return `<div class="card fade mon-detail"><div class="row"><span class="pill">${esc(d.kind)}</span>${d.source === 'r4_seed' ? '<span class="pill line">老师报告种子</span>' : ''}<span class="sp"></span><span class="muted xs">${esc(d.window_from || '')} ~ ${esc(d.window_to || '')}</span></div><h2>${esc(d.title)}</h2>
+      ${p.tag ? `<div class="muted sm">${esc(p.tag)}</div>` : ''}${p.lead ? `<p class="mon-sum">${esc(p.lead)}</p>` : ''}${events}${sections}
+      ${d.caveat ? `<div class="note" style="margin-top:12px">${esc(d.caveat)}</div>` : ''}<div class="muted xs" style="margin-top:8px">${esc(d.model || '')} · ${esc(d.prompt_version || '')}${d.validation_json ? ` · ${esc(typeof d.validation_json === 'string' ? d.validation_json : JSON.stringify(d.validation_json)).slice(0, 200)}` : ''}</div></div>`;
+  }
+
+  async function monRuns(chains) {
+    const M = S.mon;
+    const [runs, targets, cw] = await Promise.all([api('/monitor/runs?limit=30'), api('/monitor/targets'), api('/monitor/crosswalk?limit=200')]);
+    return `<div class="grid g2"><div class="stack"><div class="card"><h3>手动采集<small>每日自动运行；这里可立即触发一次</small></h3><div class="row">
+        <label class="f">模式<select id="monMode" style="width:110px"><option value="daily">日更</option><option value="backfill">回补</option></select></label>
+        <label class="f">预算<select id="monBudget" style="width:110px"><option value="">默认</option><option value="50">50 次</option><option value="300">300 次</option><option value="900">900 次（回补）</option></select></label>
+        <button class="btn" data-mon-run="form">开始采集</button><span class="muted xs">搜索/抓取按成功调用计费</span></div><div class="muted xs" style="margin-top:8px">${targets.kinds.map((k) => `${esc(k.kind)} ${n0(k.queried)}/${n0(k.n)}`).join(' · ')}</div></div>
+      <div class="card"><h3>Agent 接入<small>OAG API + MCP，只读</small></h3><div class="sm ink2" style="line-height:1.9">
+        <div>OAG：<span class="mono">GET /api/oag/v1/items?q=&amp;chain=&amp;from=</span></div><div>鉴权：<span class="mono">Authorization: Bearer mo_...</span></div><div>MCP：<span class="mono">python -m wlp monitor mcp --transport stdio</span></div>
+        <div class="row" style="margin-top:8px"><button class="btn sm" data-mon-key="1">创建研究员 Key</button><a class="btn sm ghost" href="api/oag/v1/openapi.json" target="_blank">OpenAPI</a></div>
+        ${M.newKey ? `<div class="note acc" style="margin-top:10px">新 Key（只显示一次）：<span class="mono">${esc(M.newKey)}</span></div>` : ''}</div></div>
+      <div class="card"><h3>运行历史<small>${runs.runs.length}</small></h3><div class="scroll" style="max-height:340px"><table><thead><tr><th>开始</th><th>类型</th><th>状态</th><th class="num">搜索</th><th class="num">新增</th><th class="num">分类</th></tr></thead>${runs.runs.map((r) => `<tr><td class="xs mono">${esc(r.started_at || '')}</td><td class="sm">${esc(r.kind)}<div class="muted xs">${esc(r.trigger || '')}</div></td><td>${esc(r.status)}</td><td class="num tn">${r.stats.searches || 0}</td><td class="num tn">${r.stats.new || 0}</td><td class="num tn">${r.stats.classified || 0}</td></tr>`).join('') || '<tr><td class="empty">还没有运行</td></tr>'}</table></div></div></div>
+      <div class="stack"><div class="card"><h3>老师 100 链 ↔ 平台 104 链口径对照<small>candidate 需人工确认；只写监测对照，不改平台 identity</small></h3><div class="scroll" style="max-height:420px"><table><thead><tr><th>来源</th><th>老师链名</th><th>平台链号</th><th class="num">分</th><th>状态</th><th></th></tr></thead>${cw.rows.map((x) => `<tr><td class="xs">${esc(x.source)}</td><td class="sm">${esc(x.source_id)}<div class="muted xs">${esc(x.note || '')}</div></td><td class="mono">${esc(x.target_id)}</td><td class="num tn">${x.score}</td><td><span class="pill ${x.status === 'confirmed' ? 'ok' : 'warn'}">${esc(x.status)}</span></td><td>${x.status !== 'confirmed' ? `<button class="btn sm" data-mon-cw="${esc(x.source)}|${esc(x.source_id)}|${esc(x.target_id)}">确认</button>` : ''}</td></tr>`).join('') || '<tr><td class="empty">还没有对照</td></tr>'}</table></div></div></div></div>`;
+  }
+
   /* =================================================================== 框架 */
-  const VIEWS = { hub: vHub, agents: vAgents, events: vEvents, object: vObject, analyze: vAnalyze, impact: vImpact, swarm: vSwarm, planning: vPlanning, space: vSpace, ontology: vOntology, govern: vGovern, world: vWorld };
+  const VIEWS = { hub: vHub, agents: vAgents, events: vEvents, object: vObject, analyze: vAnalyze, impact: vImpact, swarm: vSwarm, planning: vPlanning, space: vSpace, ontology: vOntology, govern: vGovern, world: vWorld, monitor: vMonitor };
   let renderSeq = 0;
   async function render() {
     const my = ++renderSeq;
@@ -608,15 +780,24 @@
     if (t.id === 'evType') { S.ev.type = t.value; S.ev.sel = null; return render(); }
     if (t.dataset.plToggle) { const P = S.pl; P.sel.has(t.dataset.plToggle) ? P.sel.delete(t.dataset.plToggle) : P.sel.add(t.dataset.plToggle); return render(); }
     if (t.dataset.plRmcustom != null) { S.pl.custom.splice(+t.dataset.plRmcustom, 1); return render(); }
+    const MON = { monBoard: 'board', monTrack: 'track', monChain: 'chain', monCategory: 'category', monImpact: 'impact', monOrigin: 'origin', monDays: 'days', monFrom: 'from', monTo: 'to' };
+    if (MON[t.id]) {
+      S.mon[MON[t.id]] = t.value;
+      if (t.id !== 'monDays') S.mon.cursor = null;
+      if (t.id === 'monBoard') S.mon.track = '';
+      if (t.id === 'monChain') S.mon.chainNo = t.value ? +t.value : null;
+      return render();
+    }
   });
-  let qTimer;
+  let qTimer, monTimer;
   document.addEventListener('input', (ev) => {
     const t = ev.target;
     if (t.id === 'evQ') { clearTimeout(qTimer); qTimer = setTimeout(() => { S.ev.q = t.value.trim(); S.ev.sel = null; render().then(() => { const e = $('#evQ'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }); }, 300); }
     if (t.id === 'plQ') { clearTimeout(qTimer); qTimer = setTimeout(() => { S.plQ = t.value.trim(); render().then(() => { const e = $('#plQ'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }); }, 300); }
+    if (t.id === 'monQ') { clearTimeout(monTimer); monTimer = setTimeout(() => { S.mon.q = t.value.trim(); S.mon.cursor = null; render().then(() => { const e = $('#monQ'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }); }, 300); }
   });
   document.addEventListener('click', async (ev) => {
-    const t = ev.target.closest('button,a,[data-ev],[data-plan-chain],[data-pl-node],.l3');
+    const t = ev.target.closest('button,a,[data-ev],[data-plan-chain],[data-pl-node],[data-mon-item],[data-mon-chain],[data-mon-brief],[data-mon-node],.l3');
     if (!t || t.type === 'checkbox') return;
     const d = t.dataset;
     try {
@@ -654,6 +835,30 @@
         S.swIv = [r].concat(S.swIv || []); return render();
       }
       if (d.swChat) { const m = $('#swMsg').value.trim(); if (!m) return; t.disabled = true; toast('思考中…'); await api('/swarm/' + S.sw + '/chat', { message: m }); return render(); }
+      if (d.monTab) { S.mon.tab = d.monTab; S.mon.cursor = null; return render(); }
+      if (d.monItem) { S.mon.selected = d.monItem; S.mon.tab = 'items'; return render(); }
+      if (d.monChain) { S.mon.chainNo = +d.monChain; S.mon.tab = 'chains'; return render(); }
+      if (d.monNode) { S.mon.node = d.monNode; S.mon.tab = 'items'; S.mon.cursor = null; return render(); }
+      if (d.monBrief) { S.mon.briefId = d.monBrief; S.mon.tab = 'briefs'; return render(); }
+      if (d.monReset) { Object.assign(S.mon, { q: '', from: '', to: '', board: '', track: '', chain: '', category: '', impact: '', origin: '', node: '', cursor: null, selected: null }); return render(); }
+      if (d.monPage) { S.mon.cursor = d.monPage === 'next' ? S.mon.nextCursor : null; return render(); }
+      if (d.monRun) {
+        let mode = 'daily', budget = null;
+        if (d.monRun === 'form') { mode = ($('#monMode') || {}).value || 'daily'; const b = ($('#monBudget') || {}).value; budget = b ? +b : null; }
+        const r = await api('/monitor/run', { mode, budget });
+        toast(r.started ? '采集已启动，稍后在运行历史查看' : '已有采集在运行'); S.mon.tab = 'runs'; return render();
+      }
+      if (d.monSynth) { const r = await api('/monitor/synth', { kind: d.monSynth }); toast(r.started ? '生成任务已启动' : '已有任务在运行'); S.mon.tab = d.monSynth === 'brief' ? 'briefs' : 'causal'; return render(); }
+      if (d.monCw) {
+        const [source, sourceId, targetId] = d.monCw.split('|');
+        await api('/monitor/crosswalk/decide', { source, source_id: sourceId, target_id: targetId, target: 'chain', status: 'confirmed' });
+        toast('已确认对照'); S.mon.tab = 'runs'; return render();
+      }
+      if (d.monKey) {
+        const name = prompt('研究员 / Key 名称', 'researcher'); if (!name) return;
+        const r = await api('/monitor/keys', { name });
+        S.mon.newKey = r.raw; S.mon.tab = 'runs'; toast('Key 已创建，只显示一次'); return render();
+      }
       if (d.seg) {
         const v = d.val;
         if (d.seg === 'evTier') { S.ev.tier = v; S.ev.sel = null; }

@@ -32,10 +32,23 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
 
   await p.goto(BASE + '/'); await settle();
 
-  for (const v of ['events', 'object', 'analyze', 'impact', 'planning', 'space', 'ontology', 'govern', 'world']) {
+  for (const v of ['events', 'object', 'monitor', 'analyze', 'impact', 'planning', 'space', 'ontology', 'govern', 'world']) {
     await p.click(`#nav a[data-v="${v}"]`); await settle();
     ok(`页面 ${v}`, !/页面出错/.test(await text())); await shot('page_' + v);
   }
+
+  // ---------------- AI 态势监测（种子态）
+  await p.click('#nav a[data-v="monitor"]'); await settle();
+  ok('监测：总览可见老师种子提示', /老师报告种子/.test(await text()));
+  for (const tab of ['items', 'chains', 'causal', 'briefs', 'runs']) {
+    await p.click(`.mon-tabs button[data-mon-tab="${tab}"]`); await settle();
+    ok(`监测·${tab}`, !/页面出错/.test(await text()) && (await p.locator('#main .mon-tabs').count()) === 1);
+    await shot('monitor_' + tab);
+  }
+  await p.click('.mon-tabs button[data-mon-tab="items"]'); await settle();
+  const monItems = await p.locator('.mon-item').count();
+  ok('监测·清单有种子动态', monItems > 0, monItems + ' 条');
+  if (monItems) { await p.click('.mon-item'); await settle(); ok('监测·动态详情可打开', /产业影响|对浙江/.test(await text())); }
 
   // ---------------- 事件库分层
   const st = await api('/events/stats');

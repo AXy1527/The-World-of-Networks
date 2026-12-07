@@ -1,4 +1,5 @@
 config/llm.env
+config/monitor.env
 data/world.db
 data/world.db-*
 __pycache__/
@@ -6,3 +7,6 @@ __pycache__/
 .DS_Store
 data/orchestration.db
 data/*.orch.db
+data/*.db-wal
+data/*.db-shm
+data/orchestration.db-*

@@ -80,9 +80,21 @@ def connect(path=None) -> sqlite3.Connection:
         # clone 下来直接可用：以仓库自带的静态世界快照初始化运行时库
         import shutil
         shutil.copy(SEED_PATH, p)
-    con = sqlite3.connect(p, check_same_thread=False)
+    con = sqlite3.connect(p, timeout=30, check_same_thread=False)
     con.row_factory = sqlite3.Row
+    # 监测采集器与 Web 服务会同时读写：WAL + busy_timeout 是必需品（来自监测模块）。
+    # journal_mode 若因独占锁设置失败，由 monitor init 显式报错；这里不降级。
+    con.execute('PRAGMA busy_timeout=10000')
+    try:
+        con.execute('PRAGMA journal_mode=WAL')
+        con.execute('PRAGMA synchronous=NORMAL')
+    except sqlite3.OperationalError:
+        pass
     con.execute('ATTACH DATABASE ? AS orch', (str(orch_path(p)),))
+    try:
+        con.execute('PRAGMA orch.journal_mode=WAL')
+    except sqlite3.OperationalError:
+        pass
     cols = [r[1] for r in con.execute("PRAGMA table_info(identity)")]
     if cols and 'ord' not in cols:      # 迁移：v0.1 早期库没有 ord 列；对照表可由 import / rebuild 重建
         con.execute('DROP TABLE identity')
@@ -107,6 +119,9 @@ def connect(path=None) -> sqlite3.Connection:
                 con.execute(f'INSERT INTO orch.{t} SELECT * FROM main.{t}')
             con.execute(f'DROP TABLE main.{t}')
     con.commit()
+    # 监测动态库（数据底座 · monitor_* 表与 FTS，幂等）：与中枢同库，便于研究员只读接口直接打开 world.db
+    from wlp.agents.monitor import schema as monitor_schema
+    monitor_schema.ensure(con)
     return con
 
 
@@ -116,8 +131,16 @@ ZONES = {
     'hypothesis': ('scenario', 'sim_run', 'plan_record'),
     'base': ('source', 'inbox', 'source_access', 'meta'),
     'agents': ('ag_perception', 'ag_finding', 'ag_swarm', 'ag_task', 'ag_log', 'llm_call'),
+    # 数据底座 · 监测动态库（AI 产业态势监测，wlp/agents/monitor）：全网检索得到的动态全量留存、可追溯，
+    # 以及监测智能体对它们的分类、因果链、简报；默认不进入中枢事件（不进 event），避免淹没推演链路
+    'monitor': (),
 }
 TABLE_ZONE = {t: z for z, ts in ZONES.items() for t in ts}
+
+
+def zone_of(table: str) -> str | None:
+    """表所属分区；monitor_* 前缀（含 FTS 影子表）一律归监测动态库"""
+    return TABLE_ZONE.get(table) or ('monitor' if table.startswith('monitor_') else None)
 # 快照（data/world_seed.db）只含事实区的世界数据与底座的来源登记；事件、假设区与编排层都是运行时数据
 SEED_TABLES = tuple(t for t in ZONES['fact'] if t not in ('event', 'event_concern', 'decision')) + ('source', 'meta')
 # reset 清理：假设区 + 编排层 + 事件与治理决定 + 收件箱与审计（世界数据、对照基线保持）
@@ -136,8 +159,8 @@ def guard_hypothesis(con, *, writer: str):
 
     def run(sql: str, args=()):
         m = pat.match(sql)
-        if m and TABLE_ZONE.get(m.group(2)) not in ('hypothesis', 'agents'):
-            raise ZoneViolation(f'{writer} 不能写 {m.group(2)}（{TABLE_ZONE.get(m.group(2), "未登记")}）：假设区只能引用事实区，不能修改')
+        if m and zone_of(m.group(2)) not in ('hypothesis', 'agents'):
+            raise ZoneViolation(f'{writer} 不能写 {m.group(2)}（{zone_of(m.group(2)) or "未登记"}）：假设区只能引用事实区，不能修改')
         return con.execute(sql, args)
     return run
 

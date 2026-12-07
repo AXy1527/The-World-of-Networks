@@ -1,0 +1,76 @@
+services:
+  world-platform:
+    build: .
+    image: world-platform:latest
+    container_name: world-platform
+    environment:
+      - WLP_PORT=8780
+      - WLP_EVENT_STORE_CONFIG=event_store.live.yaml
+      - CRAWLER_MONGODB_URI=mongodb://mongodb:27017
+      - CRAWLER_MONGODB_DATABASE=graphiti_crawler
+      - NEWS_GRAPH_NEO4J_URI=bolt://graphiti-neo4j:7687
+      - NEWS_GRAPH_NEO4J_USER=neo4j
+      - NEWS_GRAPH_NEO4J_PASSWORD=${GRAPHITI_NEWS_NEO4J_PASSWORD:-password123}
+      - WLP_AUTH_USER=${WLP_AUTH_USER:-}
+      - WLP_AUTH_PASSWORD=${WLP_AUTH_PASSWORD:-}
+      - DEEPSEEK_SEARCH_API_KEY=${DEEPSEEK_SEARCH_API_KEY:-}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.deepseek.com/v1}
+      - LLM_MODEL=${LLM_MODEL:-deepseek-chat}
+      - WLP_OAG_ALLOW_ANONYMOUS=${WLP_OAG_ALLOW_ANONYMOUS:-0}
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config:ro
+    ports:
+      - "127.0.0.1:8781:8780"
+    networks:
+      - zhilian-news-graph_default
+    restart: unless-stopped
+    mem_limit: 512m
+
+  # 每天 06:10 采集、07:30 日报；也可由页面/API 手动触发（SQLite 租约防并发）
+  world-monitor:
+    build: .
+    image: world-platform:latest
+    container_name: world-monitor
+    command: python -m wlp monitor loop
+    environment:
+      - WLP_EVENT_STORE_CONFIG=event_store.live.yaml
+      - WLP_MONITOR_OWNER=world-monitor
+      - DEEPSEEK_SEARCH_API_KEY=${DEEPSEEK_SEARCH_API_KEY:-}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.deepseek.com/v1}
+      - LLM_MODEL=${LLM_MODEL:-deepseek-chat}
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config:ro
+    networks:
+      - zhilian-news-graph_default
+    restart: unless-stopped
+    mem_limit: 1g
+    depends_on:
+      - world-platform
+
+  # 研究员 MCP（SSE）。默认只绑本机；外部接入请走 SSH 隧道或自行加鉴权反代。
+  world-mcp:
+    build: .
+    image: world-platform:latest
+    container_name: world-mcp
+    command: python -m wlp monitor mcp --transport sse --host 0.0.0.0 --port 8790
+    environment:
+      - WLP_MCP_TOKEN=${WLP_MCP_TOKEN:-}
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config:ro
+    ports:
+      - "127.0.0.1:8782:8790"
+    networks:
+      - zhilian-news-graph_default
+    restart: unless-stopped
+    mem_limit: 512m
+
+networks:
+  zhilian-news-graph_default:
+    external: true

@@ -1,4 +1,4 @@
-# 网链世界平台（wanglian_platform）v0.3
+# 网链世界平台（wanglian_platform）v0.4
 
 态势感知与推演的独立平台。参照态势感知（zhilian-news-graph）与推演（industrial_agentic_rag_web）的代码重写，运行时不加载两边的任何代码。
 
@@ -8,9 +8,9 @@
 
 | 层 | 代码 | 存储 | 放什么 |
 |---|---|---|---|
-| **群体智能编排层** | `wlp/agents/` | `data/orchestration.db` | 产业事件智能体、推演智能体、主体智能体群、策划智能体、报告智能体；任务、工作流、日志、模型网关；智能体工作记忆（识别过程、监测预警、多主体环境与对话） |
+| **群体智能编排层** | `wlp/agents/` | `data/orchestration.db` | AI 态势监测智能体（`agents/monitor`）、产业事件智能体、推演智能体、主体智能体群、策划智能体、报告智能体；任务、工作流、日志、模型网关；智能体工作记忆（识别过程、监测预警、多主体环境与对话） |
 | **本体中枢** | `wlp/hub/` · `config/world_schema.yaml` | `data/world.db` | **事实区**：世界对象、关系、身份对照与治理、已准入的产业事件；**模型层**：事件类型、情景小类、参数登记、统一行动目录、函数登记；**假设区**：情景、推演结果（影响 / 多主体）、方案 |
-| **数据底座** | `wlp/base/` | `data/sources/` + `data/world.db` 的来源登记 | 原始资料只读连接、收件箱、访问审计；本体构建（import）从这里投射世界对象 |
+| **数据底座** | `wlp/base/` | `data/sources/` + `data/world.db` 的来源登记与 `monitor_*` 表 | 原始资料只读连接（仓库样例文件，或生产 Mongo / Neo4j 实时库）、收件箱、访问审计；**监测动态库**（全网检索得到的动态全量留存、可追溯）；本体构建（import）从这里投射世界对象 |
 
 - **进中枢的判据**：别的智能体要用、需要治理、结论要追溯、丢了不能重算 —— 任一为是就进中枢，否则留在产生它的智能体里。
 - **事实区与假设区**：推演、策划只能写假设区（`guard_hypothesis`），写事实区会被拒绝；事实区只经本体构建、事件准入、治理确认改变。
@@ -66,7 +66,7 @@
 
 ## 事件库：该留的留，该进的进
 
-参照 OntoFlow / OntoQL 的做法，配置在 `config/event_store.yaml`，实现在 `wlp/events.py`。
+参照 OntoFlow / OntoQL 的做法，配置在 `config/event_store.yaml`，实现在 `wlp/base/sources.py`（原库连接）与 `wlp/hub/events.py`（准入、退出、跨源查询）；生产环境用 `WLP_EVENT_STORE_CONFIG=event_store.live.yaml` 改连 Mongo / Neo4j 实时库。
 
 - **留在原库**：历史事件留在态势感知的资讯库和事件簇库。平台只读连接，不搬、不改、不复制，每次读取都记审计（`source_access` 表）。查询时临时识别对象，结果不落库。
 - **进入本体**：满足以下任一条件的事件成为 IndustryEvent 对象，挂到节点、企业和产品概念上，可以推演：
@@ -76,11 +76,32 @@
 - **退出本体**：过了时间窗、没有被人工纳入、也没有被推演结论引用的事件，会退出本体。原库记录不受影响。
 - **跨源查询**：事件库和对象画像用同一个查询，同时返回本体事件和原库事件。
 
+## AI 产业态势监测（感知 · 由同学贡献，v0.4 并入三层架构）
+
+在三层里的位置：**监测智能体**在编排层（`wlp/agents/monitor/`），它以中枢的世界对象（104 链、1,756 链节点、5,190 产业节点、6,831 企业）为关注点检索全网；得到的**动态库**属于数据底座（`monitor_*` 表，全量留存、可追溯，与中枢同库便于研究员只读接口直接打开）。动态**不会**自动进入中枢事件——要推演某条动态，由产业事件智能体提案、中枢准入，和其他原库事件同一条路。
+
+平台新增「AI 态势监测」入口：以平台的 104 条产业链、1,756 个链节点、6,831 家企业为关注点，每天全网检索、去重、归链，形成本地动态库，再合成因果链和产业简报。老师报告的 335 条动态 / 8 条因果链 / 10 篇简报作为种子与口径对照，不替代平台本体。
+
+- 查询预算默认 300 次/天；链/赛道/宏观固定，L3、链节点、企业、英文按轮转。
+- 动态挂到链 / 链节点 / 产业节点 / 企业；8 类、影响力 1-10、摘要、产业影响、对浙江影响。
+- 研究员通过 **OAG API**（`/api/oag/v1/*`，Bearer Key）和 **MCP** 只读访问动态库，不再访问外部搜索。
+- 监测库与推演事件库分层：动态不会自动进入 `onto_event`。
+
+```bash
+python -m wlp monitor init      # 建监测表、FTS、WAL
+python -m wlp monitor seed      # 导入老师报告种子
+python -m wlp monitor collect --mode daily --budget 300
+python -m wlp monitor synth     # 因果链 + 日报
+python -m wlp monitor status
+```
+
+详细部署、回补、OAG/MCP 合同见 [docs/monitor_oag.md](./docs/monitor_oag.md)。
+
 ## 运行
 
 ```bash
 python -m pip install -r requirements.txt
-python -m wlp run        # 从快照初始化 world.db，产业事件智能体按时间窗扫描原库 → 中枢准入 → 派生情景并推演
+python -m wlp run        # 从快照初始化 world.db，产业事件智能体按时间窗扫描原库 → 中枢准入 → 派生情景并推演；监测库为空时导入老师报告种子
 python -m wlp serve      # http://127.0.0.1:8780/
 ```
 
@@ -100,8 +121,8 @@ python -m wlp serve      # http://127.0.0.1:8780/
 `python -m wlp reset` 可随时恢复演示初始状态（清掉接入的事件、保存的方案、治理决定与结论，重新按时间窗纳入 34 条本体事件）；世界数据与对照不变。端到端测试每次运行前会自动调用它。
 
 改了算法以后，跑这两项测试：
-- `tests/test_platform.py`：单元测试和等价性测试，共 34 项（大模型部分用假模型测试，不发网络请求）。
-- `tests/e2e.cjs`：浏览器端到端测试，共 29 项，需要先启动服务。
+- `tests/test_platform.py`：单元测试和等价性测试，共 34 项（大模型部分用假模型测试）；`tests/test_monitor.py`：监测模块 17 项（stub 搜索与模型）。都不发网络请求。
+- `tests/e2e.cjs`：浏览器端到端测试，共 38 项，需要先启动服务。
 
 ## 结构
 
@@ -110,10 +131,10 @@ data/     world_seed.db（事实区静态快照）· world.db（中枢）· orch
 scripts/  start.sh（常驻启动）· install_launchagent.sh（开机自启）
 config/   world_schema.yaml（本体中枢模型：对象分区 · 关系 · 函数 · 行动 · 事件模型）· event_store.yaml（事件库分层）· event_types.yaml …
 wlp/
-  base/            数据底座：sources（原库只读连接、收件箱、访问审计）· importer（本体构建：从源文件投射世界对象）
+  base/            数据底座：sources（原库只读连接、收件箱、访问审计）· live_sources（生产 Mongo / Neo4j 只读连接）· importer（本体构建：从源文件投射世界对象）
   hub/             本体中枢：store（分区存储、假设区写入保护、快照）· model（模型层：事件模型、参数、行动、函数登记）
                    events（事件准入 / 退出 / 引用保护 / 跨源查询）· scenario（event_to_scenario）· sim/（影响推演）· plan（项目策划）· ontology/（治理）
-  agents/          群体智能编排层：orchestrator（任务、日志）· workflow（工作流）· llm（模型网关）
+  agents/          群体智能编排层：orchestrator（任务、日志）· workflow（工作流）· llm（模型网关）· monitor/（AI 态势监测：检索、去重、归链、分类、因果链、简报、OAG / MCP）
                    event_agent/（产业事件智能体：识别、抽取、提案、扫描任务、监测预警）· swarm/（主体智能体群）· planner（策划）· brief（解读）
   platform.py      三层装配；api.py HTTP（标准库）
 web/      index.html · app.css · app.js（只调 /api）· graph.js（推演图谱，原生 SVG）

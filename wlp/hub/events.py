@@ -45,7 +45,12 @@ class EventHub:
     # ------------------------------------------------------------ 时间窗
     @property
     def as_of(self) -> str:
-        return self.cfg['as_of']
+        """当前时点：WLP_AS_OF 环境变量优先；配置为 now（生产实时库）时取当前时间"""
+        import os
+        raw = os.getenv('WLP_AS_OF') or self.cfg.get('as_of')
+        if not raw or str(raw).strip().lower() == 'now':
+            return datetime.now(timezone.utc).isoformat(timespec='seconds')
+        return str(raw)
 
     def window_start(self, as_of: str | None = None) -> str:
         d = datetime.fromisoformat(as_of or self.as_of) - timedelta(days=int(self.cfg['hot_window_days']))
