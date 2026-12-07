@@ -756,8 +756,9 @@
     const sections = (p.sections || []).map((s) => `<div class="mon-line"><b>${esc(s.heading || '')}：</b>${esc(s.text || '')}${(s.refs || []).length ? `<div class="refs">${s.refs.map(refLink).join(' ')}</div>` : ''}</div>`).join('');
     const events = (p.events || []).map((e) => `<div class="mon-step"><span class="role">${esc(e.date || '')}</span><div>${esc(e.text || '')}<div class="refs">${(e.refs || []).map(refLink).join(' ')}</div></div></div>`).join('');
     const charts = (p.charts || []).map(monChart).join('');
+    const seedChart = p.chart_svg ? `<div class="mon-charts"><div class="mon-chart-card mon-seed-chart">${p.chart_svg}<div class="muted xs" style="margin-top:6px">老师报告原图</div></div></div>` : '';
     return `<div class="card fade mon-detail"><div class="row"><span class="pill">${esc(d.kind)}</span>${d.source === 'r4_seed' ? '<span class="pill line">老师报告种子</span>' : ''}<span class="sp"></span><span class="muted xs">${esc(d.window_from || '')} ~ ${esc(d.window_to || '')}</span></div><h2>${esc(d.title)}</h2>
-      ${p.tag ? `<div class="muted sm">${esc(p.tag)}</div>` : ''}${p.lead ? `<p class="mon-sum">${esc(p.lead)}</p>` : ''}${charts ? `<div class="mon-charts">${charts}</div>` : ''}${events}${sections}
+      ${p.tag ? `<div class="muted sm">${esc(p.tag)}</div>` : ''}${p.lead ? `<p class="mon-sum">${esc(p.lead)}</p>` : ''}${charts ? `<div class="mon-charts">${charts}</div>` : ''}${seedChart}${events}${sections}
       ${d.caveat ? `<div class="note" style="margin-top:12px">${esc(d.caveat)}</div>` : ''}<div class="muted xs" style="margin-top:8px">${esc(d.model || '')} · ${esc(d.prompt_version || '')}${d.validation_json ? ` · ${esc(typeof d.validation_json === 'string' ? d.validation_json : JSON.stringify(d.validation_json)).slice(0, 200)}` : ''}</div></div>`;
   }
 
