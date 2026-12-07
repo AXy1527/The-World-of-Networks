@@ -10,3 +10,6 @@ data/*.orch.db
 data/*.db-wal
 data/*.db-shm
 data/orchestration.db-*
+data/world_offline_run.db
+data/world_offline_run.*
+data/*.db-shm

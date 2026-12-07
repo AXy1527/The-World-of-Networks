@@ -144,6 +144,8 @@ def zone_of(table: str) -> str | None:
 # 快照（data/world_seed.db）只含事实区的世界数据与底座的来源登记；事件、假设区与编排层都是运行时数据
 SEED_TABLES = tuple(t for t in ZONES['fact'] if t not in ('event', 'event_concern', 'decision')) + ('source', 'meta')
 # reset 清理：假设区 + 编排层 + 事件与治理决定 + 收件箱与审计（世界数据、对照基线保持）
+# 离线快照：世界数据 + 已准入事件 + 假设区 + 方案 + 监测动态库（不含编排层任务 / 日志 / 模型缓存）
+OFFLINE_TABLES = SEED_TABLES + ('event', 'event_concern', 'decision') + ZONES['hypothesis']
 RUNTIME_TABLES = ZONES['hypothesis'] + ZONES['agents'][:-1] + ('event', 'event_concern', 'decision', 'inbox', 'source_access')
 
 
@@ -165,19 +167,38 @@ def guard_hypothesis(con, *, writer: str):
     return run
 
 
-def write_seed(con, out) -> dict:
-    """静态世界快照：新库按当前 DDL 建表，只复制 SEED_TABLES（事实区世界数据 + 来源登记），VACUUM 清掉空闲页里的旧字符串"""
+def write_seed(con, out, tables=None) -> dict:
+    """静态快照：新库按当前 DDL 建表，复制给定的表（缺省 SEED_TABLES = 事实区世界数据 + 来源登记），
+    VACUUM 清掉空闲页里的旧字符串。
+
+    tables 传 OFFLINE_TABLES 时得到「离线快照」：世界数据 + 事件 + 情景 + 推演结果 + 方案 + 监测动态库，
+    复制成 world.db 后不连原库、不调模型也能打开全部页面（推演结果标为过期也没关系，只作展示）。"""
     from pathlib import Path
     out = Path(out)
     if out.exists():
         out.unlink()
     c2 = sqlite3.connect(out)
+    c2.execute('PRAGMA journal_mode=OFF')       # 新建的单文件库，不必马上写 WAL，便于直接复制
     c2.executescript(DDL)
+    if tables is None:
+        from wlp.util import orch_path
+        c2.execute('ATTACH DATABASE ? AS orch', (str(orch_path(out)),))
+        c2.executescript(DDL_ORCH)
     n = {}
-    for t in SEED_TABLES:
+    want = list(tables or SEED_TABLES)
+    if tables:                                  # 离线快照：监测库按前缀整片带上（含 FTS 影子表）
+        from wlp.agents.monitor import schema as ms
+        ms.ensure(c2)                           # 先建好监测表与 FTS（幂等），再复制数据
+        # FTS 影子表（_fts / _fts_data / _fts_idx / _fts_content / _fts_docsize / _fts_config）由 ensure 建好，
+        # 数据靠 rebuild_fts 重建，不手工复制（config 表已有默认行，会撞唯一约束）
+        want += sorted(r[0] for r in con.execute("SELECT name FROM main.sqlite_master WHERE type='table' AND name LIKE 'monitor_%'")
+                       if r[0] not in want and '_fts' not in r[0])
+    for t in want:
+        if not con.execute("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name=?", (t,)).fetchone():
+            continue
         cols = [r[1] for r in con.execute(f'PRAGMA table_info({t})')]
         rows = con.execute(f'SELECT {",".join(cols)} FROM {t}').fetchall()
-        c2.executemany(f'INSERT INTO {t}({",".join(cols)}) VALUES({",".join("?" * len(cols))})', [tuple(r) for r in rows])
+        c2.executemany(f'INSERT OR REPLACE INTO {t}({",".join(cols)}) VALUES({",".join("?" * len(cols))})', [tuple(r) for r in rows])
         n[t] = len(rows)
     c2.execute("DELETE FROM meta WHERE key='needs_reset'")
     # 来源路径只保留仓库内相对路径（旧库可能记着本机绝对路径）
@@ -186,6 +207,13 @@ def write_seed(con, out) -> dict:
     for name, path in c2.execute('SELECT name, path FROM source').fetchall():
         if path.startswith('/') and name in rel:
             c2.execute('UPDATE source SET path=? WHERE name=?', (rel[name], name))
+    if tables:                                  # 离线快照带上监测元数据与已发布的口径对照，方舟/演示不依赖原库
+        c2.execute("INSERT OR REPLACE INTO meta(key,value) SELECT key,value FROM main.meta WHERE key NOT IN ('needs_reset')")
+        try:
+            from wlp.agents.monitor import schema as ms
+            ms.rebuild_fts(c2)                  # FTS 影子表随主表复制；重建索引保证可检索
+        except Exception:  # noqa: BLE001  FTS 不可用时退 LIKE，不影响页面
+            pass
     c2.commit()
     c2.execute('VACUUM')
     c2.close()

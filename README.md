@@ -107,6 +107,42 @@ python -m wlp serve      # http://127.0.0.1:8780/
 
 `python -m wlp import` 是可选的：需要**从源文件重建世界**时才跑（约 35 秒），数据源已随仓库放在 `data/sources/`。也可用 `WLP_SOURCES_ROOT` 指向另一套源文件。
 
+### 一键启动（推荐）
+
+在自己的终端里执行，服务就属于登录会话，不会随 AI 工具调用结束被回收：
+
+```bash
+./scripts/run.sh              # 启动并自动打开浏览器；Ctrl-C 停止
+./scripts/run.sh --headless   # 不打开浏览器
+PORT=8781 ./scripts/run.sh    # 换端口（WLP_PORT）
+```
+
+脚本会自动挑选可用的 Python（先找托管 venv，再找系统 python3），不需要先激活环境；端口已有本平台在跑时只打开浏览器，不重复启动。
+
+### 为什么服务会“一会就挂”
+
+不是程序出错：日志里没有异常，进程是被外部终止的。平台是一个常驻的 HTTP 服务（浏览器每打开/刷新页面就向它要数据），它需要一直活着；用 AI 工具的“后台任务”启动时，进程挂在这个工具会话下，会话结束、工具调用超时或被清理时，进程跟着被回收。
+
+这个环境里所有“脱离会话”的办法都被沙箱拦住了：`nohup`、`setsid`、`launchctl bootstrap`（I/O error）、`osascript` 控制终端（权限违例）、`crontab`（operation not permitted）。所以**服务要长期活着，必须由你自己的终端来托管**——用上面的 `./scripts/run.sh`，或装成登录自启：
+
+```bash
+./scripts/install_launchagent.sh    # macOS 登录 / 开机自启（需在自己终端运行一次）
+```
+
+### 离线使用（不启动服务、不连原库）
+
+平台是纯本地应用：前端没有 CDN 依赖，数据全在本地 SQLite。所谓“离线”有两种，都支持：
+
+1. **不启动服务，直接看快照** —— `data/world_offline.db` 是一份完整的状态快照（世界对象、34 条事件、情景、影响推演与多主体推演结果、方案、335 条监测动态），用任意 SQLite 工具或自己的脚本直接打开即可，不需要跑服务。
+2. **离线模式启动** —— 用快照起一个只读为主的本地服务，不读源文件、不调模型：
+
+```bash
+./scripts/offline.sh            # 生成 / 刷新离线快照（data/world_offline.db）
+./scripts/run.sh --offline      # 用快照启动，不依赖 data/sources/
+```
+
+快照与运行时库分开：`--offline` 会把快照复制成 `data/world_offline_run.db` 再跑，原快照不被改动。刷新快照时先让服务停一下或先 `./scripts/offline.sh` 再启动。
+
 ### 服务常驻
 
 在 AI 工具的后台任务里启动的服务会随会话 / 工具调用结束被回收，这就是服务反复断的原因；工具沙箱内 `launchctl bootstrap` 也会报 I/O error。要让服务长期可用，请在**自己的终端**里执行：

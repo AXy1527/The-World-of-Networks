@@ -23,6 +23,8 @@ def main():
     sv.add_argument('--port', type=int, default=8780)
     sv.add_argument('--db', default=None, help='世界库路径（默认 data/world.db）')
     sub.add_parser('status')
+    p = sub.add_parser('offline', help='导出离线快照（含事件、推演结果、监测动态库）')
+    p.add_argument('--db', default=None); p.add_argument('--out', default='data/world_offline.db')
     sub.add_parser('reset')
     sub.add_parser('seed')
 
@@ -188,6 +190,15 @@ def main():
         from wlp.api import serve
         from pathlib import Path
         serve(a.host, a.port, Path(a.db) if a.db else None)
+    elif a.cmd == 'offline':
+        # 导出离线快照：把当前完整状态（世界 + 事件 + 情景 + 推演结果 + 方案 + 监测动态库）写成一个库文件，
+        # 复制成 data/world.db 就是一份可离线打开的平台，不连原库、不调模型
+        from pathlib import Path
+        from wlp.hub import store
+        con = store.connect(Path(a.db) if getattr(a, 'db', None) else None)
+        out = Path(a.out)
+        n = store.write_seed(con, out, tables=store.OFFLINE_TABLES)
+        print(json.dumps(dict(out=str(out), size_mb=round(out.stat().st_size / 1e6, 2), tables=n), ensure_ascii=False, indent=1))
     elif a.cmd == 'status':
         from wlp.api import App
         from wlp.platform import Platform
