@@ -113,7 +113,8 @@ class MonitorReader:
         rows = rows[:limit]
         self._attach_links(rows)
         for r in rows:
-            r['knowledge_status'] = 'I' if r.get('class_method') in ('llm', 'rule') else 'F'
+            m = r.get('class_method')
+            r['knowledge_status'] = 'S' if m == 'seed' else ('I' if m in ('llm', 'rule') else ('U' if not m else 'F'))
             r['provenance'] = dict(origin=r.get('origin'), provider=r.get('provider'),
                                    content_source=r.get('content_source'), url=r.get('url'))
             if not (fields and 'content' in str(fields)):
@@ -134,7 +135,8 @@ class MonitorReader:
         self._attach_links([r])
         if not include_content:
             r.pop('content', None)
-        r['knowledge_status'] = 'I' if r.get('class_method') in ('llm', 'rule') else 'F'
+        m = r.get('class_method')
+        r['knowledge_status'] = 'S' if m == 'seed' else ('I' if m in ('llm', 'rule') else ('U' if not m else 'F'))
         return r
 
     def _attach_links(self, rows: list[dict]) -> None:

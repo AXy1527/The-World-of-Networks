@@ -55,7 +55,7 @@
   const rt = (r) => `<span class="rt ${esc(r || '无')}">${esc(r || '—')}</span>`;
   const stPill = (s) => ({ exact: '<span class="pill ok">一致</span>', confirmed: '<span class="pill ok">已确认</span>', candidate: '<span class="pill warn">候选</span>', manual: '<span class="pill sim">人工</span>',
     rejected: '<span class="pill neg">已驳回</span>', unmapped: '<span class="pill">未对照</span>' }[s] || `<span class="pill">${esc(s)}</span>`);
-  const ksPill = (k) => ({ F: '<span class="pill ok">F 事实</span>', C: '<span class="pill acc">C 计算</span>', I: '<span class="pill warn">I 推断</span>', H: '<span class="pill neg">H 假设</span>' }[k] || esc(k));
+  const ksPill = (k) => ({ F: '<span class="pill ok">F 事实</span>', C: '<span class="pill acc">C 计算</span>', I: '<span class="pill warn">I 推断</span>', H: '<span class="pill neg">H 假设</span>', S: '<span class="pill line">S 种子</span>', U: '<span class="pill">U 未分类</span>' }[k] || esc(k));
   const fresh = (st) => (st.fresh ? '<span class="pill ok"><i class="d"></i>当前有效</span>' : `<span class="pill neg" title="${esc(st.reasons.join('；'))}"><i class="d"></i>已过期</span>`);
   const tierPill = (r) => (r.tier === 'ontology' ? `<span class="pill acc"><i class="d"></i>本体</span>` : '<span class="pill line">原库</span>');
   const stopPill = (s) => (!s ? '' : s === '已推演' ? '<span class="pill sim">已推演</span>' : /不可推演/.test(s) ? '<span class="pill">只作监测</span>' : `<span class="pill warn">${esc(s.split('：')[1] || s)}</span>`);
