@@ -194,6 +194,7 @@
     const q = S.what || { concept: req.concept, subtype: (ENGINES.find((x) => x[1] === req.engine && x[3] === req.polarity) || ENGINES[0])[0], magnitude: req.magnitude, duration: req.duration, subject: req.subject };
     const cs = await cache('concepts', () => api('/concepts'));
     await llmInfo();
+    await cache('platform', () => api('/platform').catch((e) => ({ ok: false, error: e.message })));
     const drops = r.roadmap_chains.filter((c) => c.rating_drop > 0);
     const chainsHit = [...new Map(r.roadmap_nodes.filter((x) => r.roadmap_chains.some((c) => c.chain_no === x.chain_no)).map((x) => [x.chain_no, x])).values()];
     const title = o.event ? o.event.title : (S.what && S.what.label) || ('假设：' + ((r.nodes[req.concept] || {}).name || req.concept) + ' ' + r.engine_label);
@@ -211,6 +212,7 @@
         ${kpi('var(--accent)', '韧性', esc(r.resilience.grade) + '<small>' + r.resilience.score + '</small>', '恢复期约 ' + r.resilience.recovery + ' 期')}</div>
       <div class="split-r" style="margin-top:16px"><div class="stack">
         <div class="card"><h3>传导路径<small>列 = 首次到达的月份；颜色深浅 = 影响强度</small></h3><div class="flow">${flowSvg(r, req)}</div></div>
+        ${expandCard(o)}
         <div class="card"><h3>受影响产品</h3><table><thead><tr><th>产品概念</th><th class="num">首达</th><th class="num">峰值</th><th style="width:28%"></th></tr></thead>${r.hits.map((h) =>
           `<tr><td>${esc(h.name)}<div class="muted xs">${h.path.map((p) => esc((r.nodes[p] || {}).name || p)).join(' → ')}</div></td><td class="num tn">T+${h.first_period}</td><td class="num tn">${f3(h.peak)}</td><td><div class="bar"><i style="width:${Math.min(100, (h.peak / Math.max(r.max_peak, 1e-6)) * 100)}%"></i></div></td></tr>`).join('') || '<tr><td class="muted">没有产品超过阈值</td></tr>'}</table></div>
         <div class="card"><h3>省内暴露<small>企业产品挂接待复核，只作摸排线索</small></h3><table><thead><tr><th>平台环节</th><th class="num">强度</th><th class="num">浙江企业</th><th>示例</th></tr></thead>${r.local_exposure.map((e) =>
@@ -235,6 +237,45 @@
     return `<div class="ai-head">${esc(x.data.headline)}</div>${x.data.points.map((p) => `<div class="adv">${esc(p.text)}<small>${p.refs.map((r) => `<span title="${esc(fx[r] || '')}">[${r}] ${esc((fx[r] || '').slice(0, 30))}</span>`).join(' · ')}</small></div>`).join('')}
       ${x.data.watch.length ? `<div class="sm" style="margin-top:10px"><b>接下来盯住：</b>${x.data.watch.map(esc).join('；')}</div>` : ''}<div class="muted xs" style="margin-top:6px">${esc(x.data.caveat)} · ${esc(x.data.model)}${x.data.cached ? ' · 缓存' : ''}</div>`;
   }
+  // ------------------------------------------------ 逐期扩展推演（不预先生成子图）
+  function expandCard(o) {
+    const e = S.xp;
+    const plat = S.cache.platform;
+    const head2 = `<h3>逐期扩展<small>不预先生成子图：每期只向平台取前沿环节的邻居，态势感知的新事件按期注入</small></h3>`;
+    if (!e) {
+      return `<div class="card">${head2}<p class="sm ink2">从冲击源出发，一期一期往外长：当期冲击超过阈值的环节，才去平台取它的上下游；节点进图时再去取挂在它上面的企业。冲击衰减到阈值以下的分支自然停止，图的大小由冲击本身决定。</p>
+        <div class="row"><button class="btn sim" data-xp-run="1" style="align-self:end">运行逐期扩展</button>
+        <span class="muted xs" style="align-self:end">数据源：${plat ? (plat.ok ? esc(plat.kind === 'api' ? '平台开放 API' : '平台快照') + ' · ' + esc(plat.version || '') : '<b style="color:var(--neg)">' + esc(plat.error || '不可用') + '</b>') : '读取中'}</span></div></div>`;
+    }
+    if (e.loading) return `<div class="card">${head2}<div class="muted sm">推演中…（每期都在向平台取数据）</div></div>`;
+    if (e.error) return `<div class="card">${head2}<div class="note neg">${esc(e.error)}</div><button class="btn" data-xp-run="1">重试</button></div>`;
+    const d = e.data, mx = Math.max(...d.rounds.map((x) => x.max_impact), 1e-6);
+    const byRound = {};
+    d.nodes.forEach((n) => (byRound[n.entered] = byRound[n.entered] || []).push(n));
+    return `<div class="card">${head2}
+      <div class="grid g4">${kpi('var(--sim)', '进图环节', d.nodes.length, `取数 ${d.calls} 次 · ${d.platform.kind === 'api' ? '平台 API' : '平台快照'}`)}
+        ${kpi('var(--event)', '态势注入', d.extra_shocks.length, d.extra_shocks.length ? d.extra_shocks.map((x) => 'T' + x.at).join('、') : '本期没有新的可推演事件')}
+        ${kpi('var(--neg)', '受影响环节', d.impact_count, d.hits.slice(0, 2).map((h) => esc(h.label)).join('、') || '—')}
+        ${kpi('var(--accent)', '最大强度', f3(Math.max(...d.rounds.map((x) => x.max_impact), 0)), '逐期峰值')}</div>
+      <div class="xp-tl">${d.rounds.map((x) => `<div class="col"><div class="b" style="height:${(x.max_impact / mx) * 80}px" title="第 ${x.round} 期 最大冲击 ${x.max_impact}"></div>
+        <div class="add">${(byRound[x.round] || []).filter((n) => n.entered === x.round && n.code !== d.source).map((n) => `<i title="${esc(n.name + '：' + n.why)}"></i>`).join('')}</div>
+        <span>${x.round}</span>${x.added ? `<b class="na">+${x.added}</b>` : ''}</div>`).join('')}</div>
+      <div class="muted xs">柱 = 该期最大冲击；点 = 该期新进图的环节（悬停看原因）；+n = 本期新增；取数 ${d.calls} 次（每个环节只取一次）</div>
+      ${d.extra_shocks.length ? `<div class="note" style="margin-top:8px">态势注入：${d.extra_shocks.map((x) => `第 ${x.at} 期「${esc(x.why)}」→ ${esc((d.nodes.find((n) => n.code === x.node) || {}).name || x.node)} 追加冲击 ${x.value}`).join('；')}</div>` : ''}
+      <details style="margin-top:10px" open><summary class="sm">进图记录</summary><table><thead><tr><th class="num">期</th><th>环节</th><th class="num">峰值</th><th>为什么进图</th><th class="num">企业</th></tr></thead>
+        ${d.nodes.filter((n) => n.code !== d.source).sort((a, b) => a.entered - b.entered).map((n) => {
+          const h = d.hits.find((x) => x.id === n.code);
+          return `<tr><td class="num tn">${n.entered}</td><td class="sm"><b>${esc(n.name)}</b><div class="mono xs muted">${esc(n.code)}</div></td><td class="num tn">${h ? f3(h.peak) : '—'}</td>
+            <td class="xs ink2">${esc(n.why)}</td><td class="num tn">${(n.companies || []).length || '—'}</td></tr>`; }).join('')}</table></details>
+      <div class="row" style="margin-top:10px"><button class="btn" data-xp-run="1">重新推演</button>
+        <label class="f">注入一条态势（选填）<select id="xpNode" style="width:200px"><option value="">不注入</option>${d.nodes.filter((n) => n.code !== d.source).map((n) => `<option value="${esc(n.code)}">${esc(n.name)}</option>`).join('')}</select></label>
+        <label class="f">第几期<input type="number" id="xpAt" value="1" min="0" max="${d.periods}" style="width:70px"></label>
+        <label class="f">强度<input type="number" id="xpVal" value="0.5" step="0.1" min="0.05" max="1" style="width:80px"></label>
+        <button class="btn" data-xp-inject="1" style="align-self:end">按期注入并重跑</button></div>
+      <div class="muted xs" style="margin-top:6px">注入相当于「推演进行到第 N 期时，态势感知又发现一处停产」：它作为追加冲击进入，并把相关环节拉进图。</div>
+      <div class="note" style="margin-top:8px">${d.limitations.map(esc).join('；')}。平台供应关系的依赖度、可替代度、时滞按供应类型给默认值（我方设定，未校准）。</div></div>`;
+  }
+
   function flowSvg(r, q) {
     const all = [{ concept: q.concept, name: (r.nodes[q.concept] || {}).name || q.concept, peak: +q.magnitude, first_period: 0 }].concat(r.hits);
     const cols = {}; all.forEach((h) => (cols[h.first_period] = cols[h.first_period] || []).push(h));
@@ -811,6 +852,22 @@
         S.wf = w.id; S.cache = { llm: S.cache.llm }; if (r && r.status === 'completed') toast('工作流完成'); return render();
       }
       if (d.wfOpen) { S.wf = d.wfOpen; return render(); }
+      if (d.xpRun || d.xpInject) {
+        t.disabled = true;
+        const inj = [];
+        if (d.xpInject && $('#xpNode') && $('#xpNode').value) {
+          inj.push({ at: +$('#xpAt').value || 0, node: $('#xpNode').value, kind: 'shock', value: +$('#xpVal').value || 0.5, why: '人工注入：态势感知又发现一处停产' });
+        }
+        S.xp = { loading: true }; await render();
+        try {
+          const body = { injections: inj };
+          if (S.out) body.event_id = S.out.replace(/^OUT-/, 'EV-');
+          else if (S.what) { body.concept = S.what.concept; body.severity = S.what.magnitude; }
+          const data = await api('/sim/expand', body);
+          S.xp = { data };
+        } catch (e2) { S.xp = { error: e2.message }; }
+        return render();
+      }
       if (d.scan) { t.disabled = true; const x = await api('/agents/event_agent/scan', {}); await pollAgentTask(x.task_id, '#wfTask'); S.cache = { llm: S.cache.llm }; toast('扫描完成'); return render(); }
       if (d.vGo === 'swarm' && d.swOpen) { S.view = 'swarm'; history.replaceState(null, '', '#swarm'); S.sw = d.swOpen; S.swStep = null; S.swIv = []; return render(); }
       if (d.swOpen) { S.sw = d.swOpen; S.swStep = null; S.swIv = []; return render(); }

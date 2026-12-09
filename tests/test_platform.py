@@ -673,6 +673,95 @@ def _():
     return f"{pr['scenario']} → {pr['impact']} → {pr['swarm']} → {len(pr['plan'])} 个方案；{row['chain']} 达标概率 原清单 {round(row['p_target']['with_projects'] * 100)}% / 不行动 {round(row['p_target']['no_action'] * 100)}%"
 
 
+@case('平台数据适配：快照按平台字段读节点/供应关系/企业；企业按 L4 上朔；无平台密钥时 auto 走快照')
+def _():
+    from wlp.base import ichainworld as IC
+    src = IC.SnapshotSource(IC.settings())
+    n = src.node('4.22.106.5')
+    assert n and n['node_name'] and int(n['level']) <= 4, n
+    assert src.l4_of('4.22.106.5.1') == '4.22.106.5', 'L5 编码应上朔到 L4'
+    down = src.demands_of('4.22.106.5')
+    assert down and all(r['supplier_node'] == '4.22.106.5' for r in down)
+    assert down[0]['relation_id'].startswith(('RAW:', 'PART:', 'EQUIP:', 'SERV:'))
+    firms = src.companies_at('4.22.106.5')
+    assert firms and all(f.get('company_name') and f.get('products') for f in firms), '企业应挂在 L4 节点上'
+    e = src.neighbors('4.22.106.5', 'downstream')[0]
+    assert e[1]['dependency'] > 0 and e[1]['lead_time'] >= 1 and e[1]['knowledge'] == 'H'
+    auto = IC.open_source(dict(IC.settings(), api_key=''))
+    assert auto.kind == 'snapshot'
+    return f"{src.stats()['nodes']} 节点 · {src.stats()['supply_relations']} 条供应关系 · {len(firms)} 家企业挂在 4.22.106.5"
+
+
+@case('平台数据适配：API 模式按平台接口取数（对象检索 / 关系遍历），字段与快照一致')
+def _():
+    from wlp.base import ichainworld as IC
+    seen = []
+    def transport(method, path, params, body):
+        seen.append((method, path, (body or {}).get('where') or params.get('link')))
+        if path.endswith('/chain_node/search'):
+            return dict(rows=[dict(node_code='4.22.106.5', node_name='机器人精密减速部件', level=4)])
+        if path.endswith('/chain_node/related'):
+            return dict(rows=[dict(node_code='4.22.106.6')])
+        if path.endswith('/product/search'):
+            return dict(rows=[dict(company_id='C1'), dict(company_id='C1'), dict(company_id='C2')])
+        if path.endswith('/company/search'):
+            return dict(rows=[dict(company_id='C1', company_name='甲公司', province='浙江省'), dict(company_id='C2', company_name='乙公司')])
+        if path.endswith('/api/me/scope'):
+            return dict(release_tag='r2026.12')
+        return dict(rows=[])
+    src = IC.ApiSource(dict(IC.settings(), api_key='cn_test', mode='api'), transport)
+    assert src.node('4.22.106.5')['node_name'] == '机器人精密减速部件'
+    d = src.demands_of('4.22.106.5')
+    assert d and d[0]['demand_node'] == '4.22.106.6' and d[0]['supply_type'] in ('RAW', 'PART', 'EQUIP', 'SERV')
+    firms = src.companies_at('4.22.106.5')
+    assert firms[0]['company_id'] == 'C1' and firms[0]['products'] == 2
+    assert src.version() == 'api:r2026.12'
+    assert any(x[1].endswith('/chain_node/related') and x[2] == 'part_supply' for x in seen)
+    return f"{len(seen)} 次平台调用 · version {src.version()}"
+
+
+@case('逐期扩展推演：不注入、不设预算时与「先取全子图再一次性算」逐数一致；邻居按需取、每节点只取一次')
+def _():
+    from wlp.base import ichainworld as IC
+    from wlp.hub.sim import expanding as X
+    for src_code in ('4.22.106.5', '4.22.106.4'):
+        a = X.run(src_code, 0.75, IC.SnapshotSource(IC.settings()), periods=24, budget=10 ** 6, max_nodes=10 ** 6)
+        b = X.reference_full(src_code, 0.75, IC.SnapshotSource(IC.settings()))
+        ka = {h['id']: h['peak'] for h in a['hits']}
+        kb = {h['id']: h['peak'] for h in b['hits']}
+        assert ka == kb, (src_code, {k: (ka.get(k), kb.get(k)) for k in set(ka) | set(kb) if ka.get(k) != kb.get(k)})
+        src_one = IC.SnapshotSource(IC.settings())
+        first = X.run(src_code, 0.75, src_one, periods=24, budget=10 ** 6, max_nodes=10 ** 6)
+        c1 = src_one.calls
+        X.run(src_code, 0.75, src_one, periods=24, budget=10 ** 6, max_nodes=10 ** 6)
+        assert src_one.calls == c1, '同一节点在一次会话内只取一次（缓存）'
+        assert c1 <= len(first['expanded']) + len(first['nodes']), (c1, len(first['expanded']), len(first['nodes']))
+    # 预算：每期最多展开 1 个前沿 → 图更小，且未展开的记在 rounds.skipped
+    small = X.run('4.22.106.4', 0.75, IC.SnapshotSource(IC.settings()), periods=24, budget=1)
+    full = X.run('4.22.106.4', 0.75, IC.SnapshotSource(IC.settings()), periods=24, budget=10 ** 6)
+    assert len(small['nodes']) <= len(full['nodes'])
+    assert small['premises']['budget'] == 1
+    return f"节点 {len(full['nodes'])}（全量）/ {len(small['nodes'])}（每期 1 个）；取数 {full['calls']} 次"
+
+
+@case('逐期扩展推演：态势事件按期注入 → 相关环节进图并追加冲击；节点进图时才取该节点的企业')
+def _():
+    from wlp.base import ichainworld as IC
+    from wlp.hub.sim import expanding as X
+    base = X.run('4.22.106.5', 0.6, IC.SnapshotSource(IC.settings()), periods=12)
+    inj = X.run('4.22.106.5', 0.6, IC.SnapshotSource(IC.settings()), periods=12,
+                events=[dict(at=0, node='4.22.106.8', kind='shock', value=0.7, why='态势感知：又一处停产', event_id='EV-x')])
+    assert len(inj['nodes']) > len(base['nodes']), '注入的环节应进图'
+    assert any(n['code'] == '4.22.106.8' and n['why'].startswith('态势注入') for n in inj['nodes'])
+    assert inj['extra_shocks'] and inj['extra_shocks'][0]['value'] == 0.7
+    assert max(h['peak'] for h in inj['hits']) >= max(h['peak'] for h in base['hits'])
+    Q = Platform(_copy_db())
+    exp = Q.expand('EV-evc-demo-reducer-halt-001')
+    assert exp['nodes'] and exp['nodes'][0]['companies'] is not None, '企业随节点进场'
+    assert exp['platform']['kind'] in ('snapshot', 'api') and exp['platform']['version']
+    return f"注入后 {len(inj['nodes'])} 个环节（原 {len(base['nodes'])}）；{len(Q.expand('EV-evc-demo-reducer-halt-001')['nodes'])} 个环节带企业"
+
+
 @case('中枢假设区：多主体推演完成后结果摘要写入 sim_run（kind=swarm），评估的影响推演、采取的行动（映射到中枢行动类型）可追溯；逐期日志留在编排层')
 def _():
     Q, M = _swarm_tmp()

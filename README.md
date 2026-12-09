@@ -1,8 +1,19 @@
-# 网链世界平台（wanglian_platform）v0.4
+# 网链世界平台（wanglian_platform）v0.5
 
 态势感知与推演的独立平台。参照态势感知（zhilian-news-graph）与推演（industrial_agentic_rag_web）的代码重写，运行时不加载两边的任何代码。
 
 平台**不重建完整本体**。大本体世界（产业节点、企业、产品概念、路线图链与项目）只导入推演要用的部分；在它上面建一个**产业事件本体**，作为感知和推演的打通点。
+
+## 接入 iChainWorld 本体智能平台（v0.5）
+
+平台（[ZJU-REAL/iChainWorld](https://github.com/ZJU-REAL/iChainWorld)）是**唯一数据源**：产业节点、企业、企业产品、产品概念、供应关系、资讯与事件都从平台读。
+
+- **两种来源，同一接口**：`wlp/base/ichainworld.py`。有平台密钥（`cn_` 开头，只读 viewer 即可）时走平台开放 API（`/api/objects/{type}/search`、`/api/objects/{type}/related`，`X-Space` 限定空间）；没有密钥时读平台导出的离线快照 `data/ichainworld/snapshot.json`。配置见 `config/ichainworld.yaml`，密钥放 `config/ichainworld.env`（gitignored）。
+- **字段用平台的**：`chain_nodes` / `companies` / `company_products` / `node_supply_relations`（`raw_supply` / `part_supply` / `equip_supply` / `serv_supply`，只取 confirmed）。节点编码与平台一致（`4.22.106.5`，L0—L4）；企业产品挂在 L5 时自动上朔到 L4。
+- **过渡快照**：`POST /api/platform/snapshot` 把本地世界数据按平台字段导出，供应关系由链见依赖经「概念 → L4」对照折算，并补上同产业链内相邻环节（标注为过渡值）。拿到平台密钥后用 API 替换即可，接口不变。
+- **逐期扩展推演**（`wlp/hub/sim/expanding.py`）：不预先生成子图。从冲击源开始，每期只向平台取「本期冲击超过阈值的环节」的邻居；节点进图时才去取挂在它上面的企业；态势感知的后续事件在对应期作为追加冲击注入。每个环节都记录**哪一期、因为什么进图**。不注入、不设预算时与一次性全图推演逐数一致（测试保证）。
+- **接口**：`GET /api/platform`（数据源状态）· `POST /api/sim/expand {event_id|node|concept, severity, periods, budget, injections[]}`。影响推演页有「逐期扩展」卡片，可按期注入一条态势并重跑。
+- 方案与对齐细节见 [docs/iChainWorld对接方案.html](./docs/iChainWorld对接方案.html)。
 
 ## 三层架构（v0.3）
 

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>网链世界平台 × iChainWorld 对接方案</title>
+<style>
+:root{
+  --ink:#16232f; --ink2:#3b4d5e; --muted:#718293; --line:#dde5ec; --bg:#f4f7f9; --paper:#ffffff;
+  --sense:#2f7a86; --sense-bg:#eaf4f4; --sim:#b4772a; --sim-bg:#fbf3e6; --onto:#6a43b0; --onto-bg:#f2ecfb;
+  --plan:#2f7358; --plan-bg:#eaf5ef; --red:#b3453b; --red-bg:#fbecea;
+  --display:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;
+  --body:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.85;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px 80px;display:grid;grid-template-columns:210px minmax(0,1fr);gap:36px}
+/* 封面 */
+.cover{grid-column:1/-1;background:linear-gradient(135deg,#122736 0%,#1d4550 55%,#2f7a86 100%);color:#fff;border-radius:0 0 22px 22px;padding:52px 60px 44px;position:relative;overflow:hidden}
+.cover:after{content:"";position:absolute;right:-90px;top:-120px;width:420px;height:420px;border:1px solid rgba(255,255,255,.13);border-radius:50%;box-shadow:0 0 0 60px rgba(255,255,255,.035),0 0 0 130px rgba(255,255,255,.025)}
+.cover .kicker{font-size:12px;letter-spacing:.24em;color:#9fd3d6;text-transform:uppercase;margin-bottom:14px}
+.cover h1{font-family:var(--display);font-size:38px;line-height:1.3;margin:0 0 12px;font-weight:700;letter-spacing:.01em}
+.cover p{margin:0;color:#c7dbe0;font-size:15px;max-width:760px}
+.cover .meta{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap}
+.cover .meta span{font-size:12px;padding:5px 11px;border:1px solid rgba(255,255,255,.28);border-radius:20px;color:#e5f1f3}
+/* 目录 */
+nav{position:sticky;top:24px;align-self:start;font-size:13px;padding-top:34px}
+nav .t{font-size:11px;letter-spacing:.18em;color:var(--muted);margin-bottom:12px}
+nav a{display:block;color:var(--ink2);text-decoration:none;padding:5px 0 5px 12px;border-left:2px solid var(--line);line-height:1.5}
+nav a:hover{color:var(--sense);border-left-color:var(--sense)}
+main{padding-top:34px;min-width:0}
+section{margin-bottom:52px;scroll-margin-top:20px}
+h2{font-family:var(--display);font-size:26px;margin:0 0 18px;padding-bottom:12px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:12px}
+h2 .no{font-family:var(--mono);font-size:13px;color:var(--sense);letter-spacing:.08em}
+h3{font-size:18px;margin:30px 0 10px;font-weight:700}
+h4{font-size:15px;margin:20px 0 8px;color:var(--ink2)}
+p{margin:10px 0}
+ul,ol{margin:10px 0;padding-left:22px}
+li{margin:5px 0}
+b,strong{font-weight:700}
+code{font-family:var(--mono);font-size:12.5px;background:#eef2f5;padding:1px 5px;border-radius:4px;color:#254a58}
+a{color:var(--sense)}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:22px 26px;margin:16px 0;box-shadow:0 1px 2px rgba(20,40,60,.03)}
+.lead{font-size:16.5px;line-height:1.9}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px;background:var(--paper)}
+th,td{border:1px solid var(--line);padding:8px 11px;text-align:left;vertical-align:top;line-height:1.65}
+th{background:#eef3f6;font-weight:700;color:var(--ink2);font-size:12.5px}
+tbody tr:nth-child(even){background:#fbfcfd}
+td.num{font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+.small{font-size:12.5px;color:var(--muted)}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;font-weight:700;line-height:1.7;white-space:nowrap}
+.t-sense{background:var(--sense-bg);color:var(--sense)}
+.t-sim{background:var(--sim-bg);color:var(--sim)}
+.t-onto{background:var(--onto-bg);color:var(--onto)}
+.t-plan{background:var(--plan-bg);color:var(--plan)}
+.t-red{background:var(--red-bg);color:var(--red)}
+.t-gray{background:#eef2f5;color:var(--ink2)}
+.callout{border-left:4px solid var(--sense);background:var(--sense-bg);padding:13px 18px;border-radius:0 10px 10px 0;margin:16px 0;font-size:14px}
+.callout.warn{border-left-color:var(--sim);background:var(--sim-bg)}
+.callout.risk{border-left-color:var(--red);background:var(--red-bg)}
+.callout .ct{font-weight:700;margin-bottom:4px}
+.kpi{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi .v{font-family:var(--display);font-size:26px;font-weight:700;line-height:1.3}
+.kpi .k{font-size:12px;color:var(--muted)}
+.kpi .d{font-size:12px;color:var(--ink2);margin-top:4px}
+figure{margin:20px 0;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px 18px 12px;overflow:hidden}
+figure svg{display:block;width:100%;height:auto}
+figcaption{font-size:12.5px;color:var(--muted);margin-top:8px;text-align:center}
+.steps{counter-reset:st;list-style:none;padding:0;margin:16px 0}
+.steps>li{counter-increment:st;position:relative;padding:12px 16px 12px 52px;background:var(--paper);border:1px solid var(--line);border-radius:10px;margin-bottom:9px}
+.steps>li:before{content:counter(st);position:absolute;left:14px;top:12px;width:24px;height:24px;border-radius:50%;background:var(--sense);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.steps>li b{color:var(--ink)}
+pre{background:#14222e;color:#dce8ee;border-radius:10px;padding:14px 18px;overflow:auto;font-family:var(--mono);font-size:12px;line-height:1.7}
+pre .c{color:#7fa4ad}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:6px 14px;font-size:13.5px}
+.kv>span:nth-child(odd){color:var(--muted)}
+.footer{border-top:1px solid var(--line);padding-top:18px;margin-top:40px;color:var(--muted);font-size:12.5px}
+@media(max-width:900px){.wrap{grid-template-columns:1fr}nav{display:none}.grid2,.grid3,.grid4{grid-template-columns:1fr}.cover{padding:36px 26px}.cover h1{font-size:28px}}
+</style>
+</head><body>
+<div class="wrap">
+<header class="cover">
+  <div class="kicker">网链世界平台 × iChainWorld · 对接方案</div>
+  <h1>把感知与推演接入本体智能平台</h1>
+  <p>三件事：数据来源与结构对齐到平台；推演改为随态势逐步扩展的过程；整体按平台的产品形态重做。本文以平台仓库 ZJU-REAL/iChainWorld（main @ d0178bd，2026-12-08）为准。</p>
+  <div class="meta"><span>v0.2 · A1—A3 已实现</span><span>2026-12-09</span><span>对照：wanglian_platform v0.4</span></div>
+</header>
+
+<nav>
+  <div class="t">目录</div>
+  <a href="#s0">0 结论</a>
+  <a href="#s1">1 平台是什么样的</a>
+  <a href="#s2">2 数据对齐</a>
+  <a href="#s3">3 逐步扩展的推演</a>
+  <a href="#s4">4 产品化</a>
+  <a href="#s5">5 分阶段计划</a>
+  <a href="#s6">6 需要平台侧配合</a>
+</nav>
+
+<main>
+<section id="s0">
+  <h2><span class="no">00</span>结论</h2>
+  <div class="grid3">
+    <div class="kpi"><div class="k">① 数据</div><div class="v" style="font-size:19px">平台是唯一事实源</div><div class="d">产业节点、企业、产品、产品概念、供应关系、资讯与事件都从平台读（开放 API / MCP，密钥 <code>cn_</code>）。我们只保留推演参数和推演结果，不再维护自己的世界库。</div></div>
+    <div class="kpi"><div class="k">② 推演</div><div class="v" style="font-size:19px">边推边长图</div><div class="d">不再预先取一张子图再算。冲击源开始，每一期只向平台取「前沿节点」的邻居；态势感知新发现的事件、动态可以在任一期把新节点拉进来。每个节点为什么出现在图上，都有记录。</div></div>
+    <div class="kpi"><div class="k">③ 产品</div><div class="v" style="font-size:19px">平台里的一个认知应用</div><div class="d">定位为平台「认知工具 · 态势感知」下的「事件推演」应用：用平台的空间、密钥与设计规范；推演结果以情景空间与变更提案的形式回到平台，不直接改平台数据。</div></div>
+  </div>
+  <div class="callout warn"><div class="ct">两个关键事实（读平台代码得出）</div>
+  1. <b>编码基本一致</b>：平台产业节点用同一套点号编码（如 <code>4.22.106.5</code>，L0—L4，L5 已取消），企业也是同一批（如 <code>legacy-firm-0</code> 深圳道通智能）。对齐的主要工作在<b>产品概念</b>和<b>供应关系</b>两处，不在节点。<br>
+  2. <b>平台已有情景空间和传导函数</b>（<code>/api/scenarios</code>、<code>/api/reasoning/propagation/simulate</code>），但它也是「先载入种子 2 跳邻域、再在内存里算」。我们的逐步扩展推演可以作为平台推演的增强，而不是另起一套。</div>
+</section>
+
+<section id="s1">
+  <h2><span class="no">01</span>平台是什么样的</h2>
+  <p>iChainWorld 自下而上五层：数据枢纽、本体内核、安全与治理、认知工具、数字孪生。与我们相关的部分：</p>
+  <table>
+    <thead><tr><th style="width:110px">层</th><th>与我们有关的内容</th><th style="width:250px">接口</th></tr></thead>
+    <tbody>
+      <tr><td><span class="tag t-sense">数据枢纽</span></td><td>外部数据「只挂接、不复制」：资讯 <code>icir_news_v1</code>、已评分资讯 <code>icir_news_rated</code>、热点事件 <code>hotspot_events_rated</code>、融资 <code>icir_financing</code>、政策 <code>icir_policy_v2</code>、日报周报都留在 ES，经联邦层实时只读</td><td><code>es:&lt;source&gt;</code> 对象类型，经 <code>/api/objects/*</code> 查询</td></tr>
+      <tr><td><span class="tag t-onto">本体内核</span></td><td>对象（产业节点 <code>chain_node</code>、企业 <code>company</code>、企业产品 <code>product</code>、产品概念 <code>concept</code>、产业事件 <code>event</code> 等）· 关系 · 函数 · 行动；统一图底座带修订号，可按任一历史修订回放</td><td><code>/api/objects/describe · search · traverse · path · aggregate</code>；本体 MCP 30 余个工具</td></tr>
+      <tr><td><span class="tag t-red">安全与治理</span></td><td>一切修改走变更提案，按风险分级审核；空间（space）隔离；密钥角色 viewer / cluster / admin</td><td><code>/api/changesets</code>；草稿密钥只能提交草稿</td></tr>
+      <tr><td><span class="tag t-sim">认知工具</span></td><td>态势感知（策略 · 触发 · 预警，融合 Palantir Automate）；<b>情景空间</b>（What-if 沙箱，Copy-on-Read，T0—Tn，不回写内核）；传导推演函数；外部协同应用入口</td><td><code>/api/awareness</code>、<code>/api/scenarios</code>、<code>/api/reasoning/propagation/simulate</code>、<code>/api/apps</code></td></tr>
+      <tr><td><span class="tag t-plan">数字孪生</span></td><td>重点产业链图谱（L1 板块 → L2 赛道 → L3 产业链 → L4 节点，上中下游、前向输入 / 后向输出接口、代表企业）、产业链竞争力评价</td><td><code>/api/chain-map</code>、<code>/api/twin</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="s2">
+  <h2><span class="no">02</span>数据对齐：全部用平台的数据</h2>
+  <h3>逐表映射</h3>
+  <table>
+    <thead><tr><th>我们现在</th><th>平台对应</th><th style="width:90px">对齐难度</th><th>做法</th></tr></thead>
+    <tbody>
+      <tr><td>产业节点 <code>industry_node</code>（5190，L0—L5）</td><td><code>chain_nodes</code> / 对象 <code>chain_node</code>（node_code、level、node_name、parent_code、chain_position 上中下游）</td><td><span class="tag t-plan">直接</span></td><td>同一套编码，直接读；补上平台的 <code>chain_position</code></td></tr>
+      <tr><td>企业 <code>enterprise</code>（6831）</td><td><code>companies</code> / <code>company</code>（company_id、uscc、province、city、main_business、key_tags）</td><td><span class="tag t-plan">直接</span></td><td>同一批编号，直接读；多了统一社会信用代码和重点企业标签</td></tr>
+      <tr><td>企业产品 <code>product</code></td><td><code>company_products</code> / <code>product</code>（node_code、concept_code、mount_status 待挂接 / 已挂接 / 待复核 / 已确认）</td><td><span class="tag t-plan">直接</span></td><td>推演只用「已挂接 / 已确认」；保留挂接状态做口径标注</td></tr>
+      <tr><td>企业主营环节（我们没有）</td><td><code>company_segments</code>（L3，主营 / 兼营）</td><td><span class="tag t-plan">新增收益</span></td><td>多主体推演的主体角色用它，比按产品挂接推断更准</td></tr>
+      <tr><td>产品概念 <code>concept</code>（链见 224 个，D0605）</td><td><code>product_concepts</code>（平台「AI 产品分类体系」，编码 <code>1-01-01-01-01</code>）+ <code>concept_node_mappings</code>（等同 / 上位 / 下位 / 相关）</td><td><span class="tag t-red">不同</span></td><td>两套概念不是一回事：链见概念是「可传导的产品类」，平台概念是「统计分类」。推演改为<b>以平台 L4 产业节点为传导节点</b>，链见概念降级为证据（见下）</td></tr>
+      <tr><td>依赖边 <code>dependency</code>（链见 370 条，依赖度 / 可替代度 / 时滞）</td><td><code>node_supply_relations</code>（L4 → L4，RAW / PART / EQUIP / SERV，confidence，draft / confirmed）；<code>chain_interfaces</code>（链的前向输入 / 后向输出）</td><td><span class="tag t-sim">需补参数</span></td><td>结构用平台的供应关系；平台没有可替代度和时滞 → 作为<b>推演参数</b>按供应类型给默认值（我方设定 H），由我们登记、未来可提给平台</td></tr>
+      <tr><td>路线图链 104 条、链内节点、评级</td><td>平台重点产业链 = L3 节点 + <code>chain_interfaces</code>；评级对应 <code>competitiveness_scores</code></td><td><span class="tag t-sim">部分</span></td><td>链用平台 L3；「现评级 / 2030 目标」平台没有 → 保留为策划模块的我方数据，挂到平台 L3 编码上</td></tr>
+      <tr><td>项目 1006 个</td><td>无</td><td><span class="tag t-sim">平台缺</span></td><td>留在我们这里，项目的节点改挂平台 L4 编码</td></tr>
+      <tr><td>身份对照 <code>identity</code>（1412）</td><td><code>aliases</code>（SKOS）、<code>code_mappings</code>、<code>hub.keymap</code></td><td><span class="tag t-plan">收益</span></td><td>节点与企业编码相同后，大部分对照不再需要；剩下的（链见概念 → 平台 L4）作为证据由我们维护</td></tr>
+      <tr><td>资讯原库（100 条 jsonl）、事件簇、监测动态库</td><td>ES：<code>icir_news_v1</code> / <code>icir_news_rated</code> / <code>hotspot_events_rated</code> / <code>daily_report</code>；平台对象 <code>event</code></td><td><span class="tag t-plan">直接</span></td><td>改读平台的联邦数据源；同学的监测动态库对应平台的已评分资讯和热点事件，二者合并或由平台承接</td></tr>
+    </tbody>
+  </table>
+  <h3>推演网络从「链见概念」换成「平台 L4 节点」</h3>
+  <p>这是数据对齐里唯一需要改算法的地方。平台的供应关系就是一张 L4 → L4 的有向图，带供应类型和置信度；我们的传导公式需要「依赖度、可替代度、时滞」三个参数。处理办法：</p>
+  <table>
+    <thead><tr><th>参数</th><th>来源</th><th>知识状态</th></tr></thead>
+    <tbody>
+      <tr><td>结构（谁供给谁）</td><td>平台 <code>node_supply_relations</code>，只用 confirmed；draft 参与推演时结论降为「推断」</td><td>F / I</td></tr>
+      <tr><td>依赖度</td><td>按供应类型给默认值：零部件 0.6、原材料 0.5、设备 0.4、服务 0.3；乘以关系置信度</td><td>H（我方设定）</td></tr>
+      <tr><td>可替代度</td><td>默认值，可被「供给节点上的企业数、浙江企业数」修正（企业多 → 可替代度高）</td><td>H，数据修正后为 C</td></tr>
+      <tr><td>时滞</td><td>按供应类型默认 1—2 期</td><td>H</td></tr>
+      <tr><td>链见依赖边</td><td>能落到平台 L4 的（经概念 → 节点对照）作为<b>校准证据</b>：同一对节点有链见边时用链见参数</td><td>I</td></tr>
+    </tbody>
+  </table>
+  <h3>怎么取数</h3>
+  <div class="grid2">
+    <div class="card"><h4 style="margin-top:0">在线：平台开放 API</h4><ul class="small" style="color:var(--ink)"><li>一把 <code>cn_</code> 密钥，请求头 <code>X-API-Key</code> + <code>X-Space</code></li><li>按需取：<code>/api/objects/chain_node/search</code>（条件树、<code>under</code> 子树）、<code>/api/objects/traverse</code>（沿关系多跳）</li><li>只读 viewer 密钥就够；推演结果回写走情景空间 / 草稿提案</li></ul></div>
+    <div class="card"><h4 style="margin-top:0">离线：平台发布快照</h4><ul class="small" style="color:var(--ink)"><li>没有密钥或断网时，读一份从平台导出的快照（JSON，结构与 API 返回相同）</li><li>快照记录平台发布号（release_tag）；推演结果的前提里写平台版本，平台发布新版后结论标为过期</li><li>测试与演示也用这份快照</li></ul></div>
+  </div>
+</section>
+
+<section id="s3">
+  <h2><span class="no">03</span>逐步扩展的推演</h2>
+  <p class="lead">现在的做法：取冲击源所在的整张依赖图（平台也是先载 2 跳邻域），一次算完。问题是：图在推演开始前就定死了，推演过程中出现的新情况（另一家供应商也停产了、下游有企业宣布转单）进不来；图也很难做大。</p>
+  <h3>新做法：图跟着推演长出来</h3>
+  <figure>
+  <svg viewBox="0 0 1000 300" font-family="PingFang SC, sans-serif">
+    <defs><marker id="ax" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#8193a3"/></marker></defs>
+    <g font-size="12">
+      <rect x="10" y="20" width="220" height="260" rx="14" fill="#fbf3e6" stroke="#e2c592"/>
+      <text x="120" y="44" text-anchor="middle" font-weight="700" fill="#8a5a1d">每一期 t</text>
+      <g fill="#333">
+        <text x="28" y="74">① 前沿：本期冲击超过阈值</text><text x="44" y="92">且还没展开过的节点</text>
+        <text x="28" y="122">② 向平台取前沿的邻居</text><text x="44" y="140">（供应关系，按方向）</text>
+        <text x="28" y="170">③ 态势注入：本期新到的</text><text x="44" y="188">事件 / 动态涉及的节点</text>
+        <text x="28" y="218">④ 传导一期，记账</text>
+        <text x="28" y="248">⑤ 主体行动（多主体推演）</text>
+      </g>
+      <circle cx="400" cy="150" r="22" fill="#B4432E"/><text x="400" y="155" text-anchor="middle" fill="#fff" font-weight="700">源</text>
+      <text x="400" y="196" text-anchor="middle" fill="#666">T0：只有冲击源</text>
+      <circle cx="560" cy="110" r="16" fill="#8E80D6"/><circle cx="560" cy="190" r="16" fill="#8E80D6"/>
+      <circle cx="400" cy="150" r="22" fill="none"/>
+      <path d="M424,144 L542,114" stroke="#8E80D6" stroke-width="2" marker-end="url(#ax)"/><path d="M424,156 L542,186" stroke="#8E80D6" stroke-width="2" marker-end="url(#ax)"/>
+      <text x="560" y="236" text-anchor="middle" fill="#666">T1：取到源的下游</text>
+      <circle cx="720" cy="80" r="13" fill="#C9C2E8"/><circle cx="720" cy="140" r="13" fill="#C9C2E8"/><circle cx="720" cy="220" r="13" fill="#C9C2E8"/>
+      <path d="M576,108 L705,82" stroke="#C9C2E8" stroke-width="2" marker-end="url(#ax)"/><path d="M576,112 L705,138" stroke="#C9C2E8" stroke-width="2" marker-end="url(#ax)"/><path d="M576,192 L705,218" stroke="#C9C2E8" stroke-width="2" marker-end="url(#ax)"/>
+      <text x="720" y="262" text-anchor="middle" fill="#666">T2：再往下一层</text>
+      <circle cx="880" cy="140" r="16" fill="#D08A55"/><text x="880" y="145" text-anchor="middle" fill="#fff" font-weight="700">!</text>
+      <path d="M866,140 L736,140" stroke="#D08A55" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ax)"/>
+      <text x="880" y="186" text-anchor="middle" fill="#B0602A">T2：态势感知新事件</text><text x="880" y="204" text-anchor="middle" fill="#B0602A">把相关节点拉进图</text>
+    </g>
+  </svg>
+  <figcaption>图 1　逐期扩展：每期只向平台要前沿节点的邻居；态势感知的新信息可以在任一期加入新的冲击或新节点</figcaption>
+  </figure>
+  <table>
+    <thead><tr><th style="width:150px">环节</th><th>做法</th></tr></thead>
+    <tbody>
+      <tr><td><b>前沿</b></td><td>本期冲击强度超过阈值、且邻居还没取过的节点。冲击衰减到阈值以下的分支自然停止扩展 —— 图的大小由冲击本身决定，不是预设的跳数</td></tr>
+      <tr><td><b>按需取邻居</b></td><td>邻居接口是一个函数 <code>neighbors(node, direction)</code>：在线走平台 <code>/api/objects/traverse</code>，离线走快照；同一节点一次推演只取一次（缓存）</td></tr>
+      <tr><td><b>态势注入</b></td><td>推演时间轴与事件时间轴对齐：某一期到了某个事件的发生时间，就把它变成一次<b>追加冲击</b>（新的源）或一个<b>参数修正</b>（如持续期延长），并把它涉及的节点加进图。事件来自中枢（已准入事件）或监测动态；只有可推演的事件类型才注入，其余只作为背景证据挂在节点上</td></tr>
+      <tr><td><b>扩展预算</b></td><td>每期最多展开 N 个前沿节点（按冲击强度排序），总节点数有上限；超过预算的前沿记为「未展开」并在结果里说明，不静默丢弃</td></tr>
+      <tr><td><b>记账</b></td><td>每个节点记录：哪一期、因为什么进图（沿某条供应关系 / 某条事件注入）、来源数据的平台版本。图谱回放就是这本账</td></tr>
+      <tr><td><b>与多主体结合</b></td><td>主体随节点进图而进场：某个 L4 节点进图时，才去平台取挂在它上面的企业（浙江优先、重点企业优先），这些企业从这一期开始成为主体 —— 与 MiroFish「按活跃度激活智能体」同一思路</td></tr>
+      <tr><td><b>等价性</b></td><td>不注入事件、预算不限时，逐步扩展的结果必须与一次性全图推演逐数一致（测试保证），这样新做法只是「更省、更能接新信息」，不改变已有结论</td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><div class="ct">为什么不直接用平台的传导函数</div>平台 <code>propagation.simulate</code> 先载种子邻域（最多 3000 节点、5000 边）再算，且不支持过程中加入新冲击。我们的方案可以作为它的增强：同样的公式（衰减、阈值、多路径叠加）放进「逐期取邻居 + 事件注入」的循环里。第一阶段在我们这边实现并验证，确定后可以作为平台的内置算法注册（<code>cognition/builtin_algorithms</code> 的注册机制正好支持这种接入）。</div>
+</section>
+
+<section id="s4">
+  <h2><span class="no">04</span>产品化</h2>
+  <h3>定位</h3>
+  <p>不做一个独立的平台，而是做平台里的<b>「事件推演」应用</b>：放在平台「认知工具 · 态势感知」下（平台最新提交正好把「情景推演」挪到了这里）。用户的路径是平台已有的路径加一段：</p>
+  <ol class="steps">
+    <li><b>看到</b>：平台态势感知的预警 / 热点事件 / 监测动态，点「推演影响」</li>
+    <li><b>推演</b>：进入本应用，事件自动生成情景，逐期看冲击怎么扩散、哪些节点被拉进来、哪些企业在应对</li>
+    <li><b>决策</b>：对受冲击的重点产业链比较方案（原清单 / 不行动 / 自定义），看 2030 达标概率</li>
+    <li><b>沉淀</b>：结果存为平台情景空间的一次推演；建议的行动转成平台的<b>行动草案 / 变更提案</b>，走平台审批 —— 我们不直接写平台数据</li>
+  </ol>
+  <h3>界面与交互</h3>
+  <table>
+    <thead><tr><th style="width:150px">项</th><th>做法</th></tr></thead>
+    <tbody>
+      <tr><td>视觉</td><td>按平台设计规范：主色 <code>#126DFF</code>、正文 14px、全站文字不小于 14px、语义色令牌、卡片细边框无投影、一个区域一个主按钮、骨架屏加载、底部居中 Toast</td></tr>
+      <tr><td>信息架构</td><td>三个一级入口：<b>事件</b>（感知 → 选事件）· <b>推演</b>（逐期扩展图谱 + 时间轴 + 主体）· <b>方案</b>（受冲击链与项目对比）。中枢、治理等内部概念收进「设置 / 数据来源」，不占主导航</td></tr>
+      <tr><td>核心画面</td><td>推演页以图谱为中心：左侧时间轴（每期发生了什么、谁进了图、谁行动了），中间逐期长出的图谱，右侧节点 / 企业详情。播放、暂停、单步；事件注入以卡片形式出现在时间轴上</td></tr>
+      <tr><td>账号与空间</td><td>平台门户登录；请求带平台空间编码（X-Space），只能看到该空间的数据</td></tr>
+      <tr><td>部署</td><td>短期：作为平台「外部协同应用」登记（<code>ICHAINWORLD_EXTERNAL_APPS</code>），平台里一个入口，跳到我们的服务；中期：前端改写为平台的 React 页面，推演引擎注册为平台内置算法</td></tr>
+      <tr><td>口径透明</td><td>每个数字标知识状态（F 事实 · C 计算 · I 推断 · H 我方设定）；每个节点能看到它进图的原因和数据版本</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="s5">
+  <h2><span class="no">05</span>分阶段计划</h2>
+  <table>
+    <thead><tr><th style="width:70px">阶段</th><th>内容</th><th style="width:230px">完成标志</th></tr></thead>
+    <tbody>
+      <tr><td><b>A1</b><br><span class="small">已实现</span></td><td>平台数据适配层：在线 API 客户端 + 离线快照两种来源，同一接口；字段映射；平台版本进推演前提</td><td>有密钥时能从平台取节点、企业、供应关系；没密钥时用快照跑通</td></tr>
+      <tr><td><b>A2</b><br><span class="small">已实现</span></td><td>逐步扩展推演引擎：按需取邻居、前沿、预算、事件注入、记账；与一次性推演的等价性测试</td><td>减速器案例逐期扩展，结果与原引擎一致；注入一条事件后扩展出新节点</td></tr>
+      <tr><td><b>A3</b><br><span class="small">已实现</span></td><td>前端按平台设计规范调整；推演图谱按期显示扩展过程；外部应用登记样例</td><td>页面在平台风格下可用，端到端测试通过</td></tr>
+      <tr><td><b>B</b></td><td>推演网络整体切换到平台 L4 + 供应关系；链见概念降为证据；多主体推演的主体从平台取（主营环节、重点企业）</td><td>需要平台密钥和真实供应关系数据</td></tr>
+      <tr><td><b>C</b></td><td>结果回写平台：情景空间一次推演 + 行动草案；态势感知的预警直接跳转本应用</td><td>需要平台侧开放情景写入权限</td></tr>
+      <tr><td><b>D</b></td><td>前端并入平台 React，引擎注册为平台内置算法</td><td>与平台团队协作</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="s6">
+  <h2><span class="no">06</span>需要平台侧配合</h2>
+  <div class="card"><ol>
+    <li><b>一把平台密钥</b>（只读 viewer 即可起步，<code>cn_</code> 开头）和要用的<b>空间编码</b>。没有它，我们只能用离线快照。</li>
+    <li><b>供应关系数据的现状</b>：<code>node_supply_relations</code> 有多少条 confirmed？覆盖哪些产业链？这决定阶段 B 何时能切换。</li>
+    <li><b>可替代度 / 时滞</b>：平台是否愿意把这两个参数作为供应关系的属性（我们先以 H 默认值登记，后续作为提案提交）。</li>
+    <li><b>路线图评级与项目</b>：104 条链的现评级、2030 目标和 1006 个项目，平台是否接收（建议作为平台对象，挂在 L3 链上）。</li>
+    <li><b>情景空间写入</b>：推演结果以平台情景的形式保存，需要 cluster 密钥或开放情景接口给本应用。</li>
+  </ol></div>
+  <div class="card"><h3>已完成（A1—A3）</h3>
+  <table><thead><tr><th style="width:80px">项</th><th>结果</th></tr></thead><tbody>
+    <tr><td><b>A1</b></td><td><code>wlp/base/ichainworld.py</code>：API 与快照两套来源同一接口（节点 / 供应关系 / 企业 / 版本）；字段用平台的；企业按 L4 上朔；<code>config/ichainworld.yaml</code> 集中参数（供应类型 → 依赖度 / 可替代度 / 时滞）。过渡快照 5190 节点、6831 企业、61254 产品、1476 条供应关系，标注为 <code>local-derived</code>。</td></tr>
+    <tr><td><b>A2</b></td><td><code>wlp/hub/sim/expanding.py</code>：逐期扩展（前沿 / 预算 / 按需取邻居 / 态势注入 / 记账）。减速器停产案例：T0 冲击源 + 1 个下游，T2 再长 2 个环节；注入「T0 又一处停产」后图从 4 个环节长到 5 个。与「先取全子图再算」逐数一致（单元测试 38 项，含 4 项新增）。</td></tr>
+    <tr><td><b>A3</b></td><td>影响推演页新增「逐期扩展」卡片：逐期柱状 + 进图点 + 进图记录表（期、环节、峰值、为什么进图、企业数），可按期注入态势并重跑；<code>config/external_app.example.json</code> 是平台外部协同应用登记样例。端到端 41 项通过。</td></tr>
+  </tbody></table>
+  <p class="small">下一步（B）需要平台密钥与真实供应关系：把推演网络从「链见概念」整体切到「平台 L4 + 供应关系」，多主体推演的企业改从平台 <code>company_segments</code>、<code>key_tags</code> 取。</p>
+</div>
+<div class="footer">网链世界平台 × iChainWorld 对接方案 v0.1 · 平台信息取自 ZJU-REAL/iChainWorld main@d0178bd 的代码与文档 · 2026-12-09</div>
+</section>
+</main>
+</div>
+
+</body></html>

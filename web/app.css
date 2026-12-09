@@ -384,3 +384,12 @@ tr.gap td { color: var(--ink-3); }
 .mon-step .ref { font-family: var(--f-mono); font-size: 10.5px; background: var(--sunk); padding: 1px 5px; border-radius: 4px; color: var(--ink-2); }
 .mon-causal h3 { font-size: 16px; }
 .mon-causal p { margin: 8px 0 4px; font-size: 13px; }
+
+/* ---------- 逐期扩展推演 ---------- */
+.xp-tl { display: flex; align-items: flex-end; gap: 5px; height: 130px; padding-top: 8px; }
+.xp-tl .col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; height: 100%; position: relative; }
+.xp-tl .b { width: 62%; min-height: 2px; background: linear-gradient(180deg, #A494E6, #5546A6); border-radius: 4px 4px 0 0; }
+.xp-tl .add { display: flex; gap: 2px; flex-wrap: wrap; justify-content: center; min-height: 7px; }
+.xp-tl .add i { width: 6px; height: 6px; border-radius: 50%; background: var(--event); display: block; }
+.xp-tl span { font-size: 11px; color: var(--muted); }
+.xp-tl .na { font-size: 10.5px; color: var(--event); font-weight: 600; }

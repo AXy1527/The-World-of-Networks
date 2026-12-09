@@ -28,6 +28,7 @@ from wlp.agents.event_agent import perceive as PC
 from wlp.agents.event_agent.agent import EventAgent, level_of  # noqa: F401  (level_of 供外部沿用)
 from wlp.agents.llm import Client
 from wlp.agents.orchestrator import Orchestrator
+from wlp.base import ichainworld as ICP
 from wlp.base.sources import INBOX, Base
 from wlp.hub import model as HM
 from wlp.hub import plan as PL
@@ -49,6 +50,16 @@ def stop_of(sc, s, has_out):
     if has_out:
         return '已推演'
     return next((k for k, f in STOPS if f(sc, s)), '待推演')
+
+
+def _months_between(a: str, b: str) -> int | None:
+    """两个日期相差几个月（一期 = 一月），用于把后续事件排到推演的某一期"""
+    try:
+        from datetime import date
+        da, db = date.fromisoformat(a), date.fromisoformat(b)
+    except (ValueError, TypeError):
+        return None
+    return (db.year - da.year) * 12 + (db.month - da.month) + (1 if db.day >= da.day else 0)
 
 
 class Platform:
@@ -94,6 +105,87 @@ class Platform:
 
     def signals(self) -> list:
         return [self.signal(e['id']) for e in self.events.all()]
+
+    # ---------------------------------------------------------- 平台数据源（iChainWorld）与逐期扩展推演
+    def platform_source(self):
+        """平台数据源（有密钥走开放 API，否则读快照）；按配置缓存，配置变了重建"""
+        cfg = ICP.settings()
+        key = (cfg.get('mode'), cfg.get('api_key') and 'key' or '', cfg.get('snapshot'), cfg.get('space'))
+        if getattr(self, '_psrc_key', None) != key:
+            try:
+                self._psrc = ICP.open_source(cfg)
+            except ICP.PlatformError:
+                if cfg.get('api_key') or (cfg.get('mode') or 'auto') == 'api':
+                    raise
+                # 没有平台密钥、也没有快照：用本地世界数据现场生成一份平台形状的快照（与 `python -m wlp platform snapshot` 相同）
+                ICP.build_snapshot_from_world(self.W, ICP.ROOT / cfg['snapshot'])
+                self._psrc = ICP.open_source(cfg)
+            self._psrc_key = key
+        return self._psrc
+
+    def platform_info(self) -> dict:
+        try:
+            return dict(ok=True, **self.platform_source().stats())
+        except ICP.PlatformError as e:
+            return dict(ok=False, error=str(e), snapshot_hint='python -m wlp platform snapshot')
+
+    def events_after(self, eid: str, horizons: int) -> list:
+        """态势注入：源事件之后（按发生时间，月为期、上限 horizons）的其他可推演事件，涉及某个节点 → 一次追加冲击。
+        只取有节点锚点、情景可计算的事件；值取情景强度。同一节点多次出现只取最强的一次。"""
+        src = self.events.get(eid)
+        if not src:
+            return []
+        t0 = str(src.get('occurred_at') or src.get('admitted_at') or '')[:10]
+        out, best = [], {}
+        for e in self.events.all():
+            if e['id'] == eid or not e.get('occurred_at'):
+                continue
+            sc = self.scenario_of(e['id'])
+            if not sc or not sc['readiness']['ready'] or sc['mapping']['simulable'] == 'no':
+                continue
+            node = (sc['anchor'] or {}).get('platform_node')
+            if not node:
+                continue
+            at = _months_between(t0, str(e['occurred_at'])[:10])
+            if at is None or at < 0 or at > horizons:
+                continue
+            v = float(sc['params']['magnitude']['value'])
+            if node in best and best[node]['value'] >= v:
+                continue
+            best[node] = dict(at=at, node=node, kind='shock', value=v, event_id=e['id'], why=f"态势感知：{e['title'][:40]}（{sc['mapping']['subtype_label']}）")
+        out = sorted(best.values(), key=lambda x: (x['at'], x['node']))
+        return out
+
+    def expand(self, eid: str | None = None, node: str | None = None, severity: float | None = None, periods: int | None = None,
+               budget: int | None = None, inject: bool = True, concept: str | None = None) -> dict:
+        """逐期扩展推演：从冲击源开始，每期只向平台取前沿节点的邻居；可把态势感知的后续事件在对应期注入。
+        结果只算不存（要存为推演结果时由调用方 save）。"""
+        from wlp.hub.sim import expanding as X
+        sc = self.scenario_of(eid) if eid else None
+        if eid and not sc:
+            raise KeyError(eid)
+        if sc:
+            node = node or (sc['anchor'] or {}).get('platform_node')
+            sev = severity if severity is not None else float(sc['params']['magnitude']['value'])
+            periods = periods or max(int(sc['params']['duration']['value']) + 6, 12)
+        if not node and concept:          # 假设分析：由产品概念经身份对照找到平台节点
+            node = (self.W.concept_anchor.get(concept) or {}).get('node')
+        if not node:
+            raise ValueError('需要一个平台产业节点编码（4.x.y.z）、一条有节点锚点的事件，或一个能对照到平台节点的产品概念')
+        sev = float(sev if sev is not None else 0.7)
+        src = self.platform_source()
+        events = self.events_after(eid, periods) if (eid and inject) else []
+        r = X.run(node, sev, src, engine=(sc or {}).get('mapping', {}).get('engine') or 'supply_cut',
+                  periods=periods, budget=budget, events=events)
+        # 企业：节点进图时再去平台取挂在它上面的企业（主体随节点进场）
+        for n in r['nodes']:
+            n['companies'] = [dict(id=f['company_id'], name=f['company_name'], products=f.get('products'), province=f.get('province'),
+                                   city=f.get('city'), names=(f.get('product_names') or [])[:3]) for f in src.companies_at(n['code'])[:8]]
+        r['scenario_id'] = sc['id'] if sc else None
+        r['event_id'] = eid
+        r['platform'] = dict(kind=src.kind, version=src.version(), calls=src.calls)
+        r['knowledge_status'] = 'I'
+        return r
 
     # ---------------------------------------------------------- 中枢：情景与推演结果（假设区）
     def process(self, eid: str, at: str | None = None) -> dict:

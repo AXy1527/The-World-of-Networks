@@ -20,6 +20,10 @@
   POST /api/agents/event_agent/scan {as_of?}          事件扫描（异步任务）：扫描原库 → 提案 → 中枢准入 → 派生情景 → 监测发现
   GET  /api/workflows · /api/workflows/<id>           工作流列表 / 详情（步骤、产物编号、日志）
   POST /api/workflows {event_id, steps?, policy?}     从一条中枢事件跑工作流：情景 → 影响推演 → 多主体推演 → 策划叠加 →（报告）
+平台数据源（iChainWorld 本体智能平台）
+  GET  /api/platform                  数据源状态：api（平台开放 API）/ snapshot（离线快照）、版本、规模
+  POST /api/sim/expand {event_id?|node, severity?, periods?, budget?, inject?, injections?}
+                                      逐期扩展推演：从冲击源开始，每期只向平台取前沿节点的邻居；可按期注入态势事件
 推演
   POST /api/simulate {concept, engine, magnitude, duration, polarity, subject?, save?}
   GET  /api/outcomes · /api/outcomes/<id> · POST /api/outcomes/<id>/replay
@@ -323,6 +327,29 @@ class App:
             self._wf = Workflows(self.p, self.swarm)
         return self._wf
 
+    def platform(self, q):
+        return self.p.platform_info()
+
+    def expand(self, body):
+        """逐期扩展推演（不预先生成子图）"""
+        injections = body.get('injections') or []
+        P = self.p
+        r = P.expand(body.get('event_id'), body.get('node'), body.get('severity'), body.get('periods'), body.get('budget'),
+                     inject=bool(body.get('inject', True)), concept=body.get('concept'))
+        if injections:     # 调用方指定的事件：{at, node, kind: shock|duration|magnitude, value, why}
+            from wlp.hub.sim import expanding as X
+            src = P.platform_source()
+            ev = [dict(at=int(i['at']), node=i.get('node'), kind=i.get('kind') or 'shock', value=i.get('value'),
+                       why=i.get('why') or '人工注入', event_id=i.get('event_id')) for i in injections]
+            r = X.run(body.get('node') or (P.scenario_of(body['event_id'])['anchor']['platform_node']), float(body.get('severity') or 0.7),
+                      src, engine=body.get('engine') or 'supply_cut', periods=int(body.get('periods') or 12),
+                      budget=body.get('budget'), events=ev)
+            for n in r['nodes']:
+                n['companies'] = [dict(id=f['company_id'], name=f['company_name'], products=f.get('products'), province=f.get('province'),
+                                       city=f.get('city'), names=(f.get('product_names') or [])[:3]) for f in src.companies_at(n['code'])[:8]]
+            r['platform'] = dict(kind=src.kind, version=src.version(), calls=src.calls)
+        return r
+
     def swarm_detail(self, sid):
         s = self.swarm.get(sid)
         if not s:
@@ -463,6 +490,7 @@ class App:
             if (x := m(r'/api/agents/event_agent/perception/([^/]+)')): return self.perception(unquote(x.group(1)))
             if path == '/api/health': return dict(ok=True, world=P.W.version)
             if path == '/api/llm': return P.llm.info()
+            if path == '/api/platform': return self.platform(q)
             if path == '/api/swarm': return self.swarm.list(q['outcome'][0] if q.get('outcome') else None)
             if (x := m(r'/api/swarm/tasks/([\w-]+)')):
                 t = self.swarm.task(x.group(1))
@@ -517,6 +545,10 @@ class App:
             if path == '/api/plan/evaluate': return self.plan_evaluate(body)
             if path == '/api/plans': return self.plan_save(body)
             if path == '/api/identity/decide': return self.decide(body)
+            if path == '/api/sim/expand': return self.expand(body)
+            if path == '/api/platform/snapshot':     # 用本地世界数据生成平台形状的快照（拿到平台密钥前的过渡）
+                from wlp.base import ichainworld as ICP
+                return ICP.build_snapshot_from_world(P.W, ICP.ROOT / ICP.settings()['snapshot'])
             if path == '/api/run': return P.run_corpus()
             if path == '/api/workflows':
                 if 'report' in (body.get('steps') or []):

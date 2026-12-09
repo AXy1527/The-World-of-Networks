@@ -1,0 +1,38 @@
+# iChainWorld（本体智能平台）对接配置
+#
+# 平台是唯一数据源：产业节点、企业、企业产品、产品概念、供应关系、资讯与事件都从平台读。
+# 两种来源，同一接口（wlp/base/ichainworld.py）：
+#   api       平台开放 API（一把 cn_ 密钥 + 空间编码），按需实时读取
+#   snapshot  平台导出的离线快照（JSON，结构与 API 返回相同），没有密钥或断网时使用，也用于测试与演示
+# 密钥不写在这里：放环境变量 ICHAINWORLD_API_KEY，或 config/ichainworld.env（gitignored）。
+
+mode: auto                  # auto：有密钥用 api，没有用 snapshot；也可强制 api / snapshot
+api_base: https://app.quant-chi.com/data-workbench/ichainworld
+space: ''                   # 平台空间编码（X-Space）；空 = 密钥默认空间
+lib: serve                  # serve 读发布快照（推荐，稳定）；prod 读工作版
+timeout_s: 20
+snapshot: data/ichainworld/snapshot.json
+
+# 平台对象类型与字段（取自平台迁移 002 / 073 / 087）
+objects:
+  node:     {type: chain_node, key: node_code, name: node_name, fields: [node_code, node_name, level, parent_code, chain_position, node_type, definition]}
+  company:  {type: company, key: company_id, name: company_name, fields: [company_id, company_name, uscc, province, city, main_business, key_tags]}
+  product:  {type: product, key: product_id, name: product_name, fields: [product_id, company_id, product_name, node_code, concept_code, mount_status]}
+
+# 平台的供应关系（node_supply_relations 只取 confirmed，经本体关系暴露），供给节点 → 需求节点
+supply_relations:
+  raw_supply:   {label: 原材料, supply_type: RAW}
+  part_supply:  {label: 零部件, supply_type: PART}
+  equip_supply: {label: 设备,   supply_type: EQUIP}
+  serv_supply:  {label: 服务,   supply_type: SERV}
+
+# 推演参数：平台供应关系没有依赖度 / 可替代度 / 时滞，按供应类型给默认值（我方设定 H，未校准）
+# 依赖度另乘关系置信度（平台 confidence，缺省 1）
+conduct_defaults:
+  RAW:   {dependency: 0.5, substitutability: 0.3, lead_time: 2}
+  PART:  {dependency: 0.6, substitutability: 0.2, lead_time: 2}
+  EQUIP: {dependency: 0.4, substitutability: 0.4, lead_time: 3}
+  SERV:  {dependency: 0.3, substitutability: 0.5, lead_time: 1}
+
+# 只计入这些挂接状态的产品（平台 mount_status）
+mounted: [已挂接, 已确认]

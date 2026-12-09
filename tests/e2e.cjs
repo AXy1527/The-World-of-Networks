@@ -173,6 +173,21 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
     ok('F2 工作流：一条事件跑出 情景 → 影响推演 → 多主体推演 → 方案，方案对比显示原清单 vs 不行动', wf.scn && wf.out && wf.swm && wf.pln && wf.plan.includes('不行动'), wf.plan.slice(0, 60));
   }
 
+  // ---------------- G 平台数据源 · 逐期扩展推演
+  {
+    const plat = await api('/platform');
+    ok('G1 平台数据源：接口可用（离线快照或平台开放 API）', plat.ok && ['snapshot', 'api'].includes(plat.kind) && !!plat.version, `${plat.kind} ${plat.version}`);
+    const xp = await api('/sim/expand', { event_id: 'EV-evc-demo-reducer-halt-001' });
+    ok('G2 逐期扩展：从冲击源逐期长图，节点都写明为什么进图', xp.nodes.length >= 2 && xp.nodes.some((n) => n.code === xp.source) && xp.nodes.filter((n) => n.code !== xp.source).every((n) => n.why && n.entered >= 0), `${xp.nodes.length} 个环节 · 取数 ${xp.calls} 次`);
+    // 用状态直接打开一条推演结论（列表里可能有多个，按编号找不稳）
+    await p.evaluate(() => { WLP.state.out = 'OUT-evc-demo-reducer-halt-001'; return WLP.go('impact'); });
+    await settle();
+    await p.waitForSelector('[data-xp-run]', { timeout: 20000 }).catch(() => {});
+    await p.click('[data-xp-run]');
+    await p.waitForFunction(() => /进图记录/.test(document.querySelector('#main').innerText), null, { timeout: 60000 }).catch(() => {});
+    ok('G3 影响推演页可运行逐期扩展并显示进图记录', /进图记录/.test(await text()) && /取数/.test(await text()));
+  }
+
   ok('全程无脚本错误', errs.length === 0, errs.slice(0, 3).join(' | '));
   await b.close();
   for (const [n, c, i] of res) console.log((c ? '✓ ' : '✗ ') + n + (i ? '  [' + i + ']' : ''));
