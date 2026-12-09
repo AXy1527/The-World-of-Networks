@@ -84,7 +84,7 @@ pre .c{color:#7fa4ad}
   <div class="kicker">网链世界平台 × iChainWorld · 对接方案</div>
   <h1>把感知与推演接入本体智能平台</h1>
   <p>三件事：数据来源与结构对齐到平台；推演改为随态势逐步扩展的过程；整体按平台的产品形态重做。本文以平台仓库 ZJU-REAL/iChainWorld（main @ d0178bd，2026-12-08）为准。</p>
-  <div class="meta"><span>v0.2 · A1—A3 已实现</span><span>2026-12-09</span><span>对照：wanglian_platform v0.4</span></div>
+  <div class="meta"><span>v0.3 · 平台真实数据已接入</span><span>2026-12-09</span><span>对照：wanglian_platform v0.4</span></div>
 </header>
 
 <nav>
@@ -259,13 +259,19 @@ pre .c{color:#7fa4ad}
     <li><b>路线图评级与项目</b>：104 条链的现评级、2030 目标和 1006 个项目，平台是否接收（建议作为平台对象，挂在 L3 链上）。</li>
     <li><b>情景空间写入</b>：推演结果以平台情景的形式保存，需要 cluster 密钥或开放情景接口给本应用。</li>
   </ol></div>
-  <div class="card"><h3>已完成（A1—A3）</h3>
-  <table><thead><tr><th style="width:80px">项</th><th>结果</th></tr></thead><tbody>
-    <tr><td><b>A1</b></td><td><code>wlp/base/ichainworld.py</code>：API 与快照两套来源同一接口（节点 / 供应关系 / 企业 / 版本）；字段用平台的；企业按 L4 上朔；<code>config/ichainworld.yaml</code> 集中参数（供应类型 → 依赖度 / 可替代度 / 时滞）。过渡快照 5190 节点、6831 企业、61254 产品、1476 条供应关系，标注为 <code>local-derived</code>。</td></tr>
-    <tr><td><b>A2</b></td><td><code>wlp/hub/sim/expanding.py</code>：逐期扩展（前沿 / 预算 / 按需取邻居 / 态势注入 / 记账）。减速器停产案例：T0 冲击源 + 1 个下游，T2 再长 2 个环节；注入「T0 又一处停产」后图从 4 个环节长到 5 个。与「先取全子图再算」逐数一致（单元测试 38 项，含 4 项新增）。</td></tr>
-    <tr><td><b>A3</b></td><td>影响推演页新增「逐期扩展」卡片：逐期柱状 + 进图点 + 进图记录表（期、环节、峰值、为什么进图、企业数），可按期注入态势并重跑；<code>config/external_app.example.json</code> 是平台外部协同应用登记样例。端到端 41 项通过。</td></tr>
+  <div class="card"><h3>已完成（真实平台数据已接通）</h3>
+  <table><thead><tr><th style="width:96px">时间</th><th>进展</th></tr></thead><tbody>
+    <tr><td><b>本轮</b><br><span class="small">真实数据</span></td><td>
+      <b>拿到平台密钥（<code>cn_</code>，空间 <code>icw</code>）并按实测接口重写适配层</b>：<code>POST /api/objects/{type}/search</code>（带 <code>select</code> 裁剪，单页 20 秒 → 0.2 秒）、<code>GET /api/objects/{type}/related</code>、<code>GET /api/objects/types</code>、<code>POST /api/objects/{type}/aggregate</code>（企业超过 1 万条，按省份分段取）。<br>
+      <b>发现并适配了平台换编码</b>：平台已从 <code>4.22.106.5</code>（L0—L5）切到 <code>B1.01.01.U01</code>（只到 L4，L3 产业链独立一层）。同步后事件识别自动按平台节点重新锚定，验收：「减速器停产」→ <code>B4.02.04.U02 减速器</code>（exact），产业链降档到「机器人一体化关节模组」领先 → 较强。<br>
+      <b><code>python -m wlp platform sync</code>（约 50 秒 / 141 次调用）</b>写入事实区：产业节点 2822（领域 2 · 板块 5 · 赛道 34 · 产业链 149 · 节点 2632）、供应关系 4111（<code>supply_relation</code>，只取 confirmed，带 confidence 与 basis）、企业 14334、省内已挂接产品 4238、产品概念 2422；重建三类对照。<br>
+      <b>推演单元改为平台 L4 产业节点</b>（平台没有概念之间的上下游边，链条在节点之间）；影响推演、逐期扩展、多主体、策划全部跑在平台数据上。<br>
+      <b>对齐报告</b>：路线图链内节点 383/1756、产业链 100/104、项目 963/1006 能挂到平台节点（按名称，可复核）；未对齐的不参与链降档与项目叠加。中枢页顶部与 <code>python -m wlp platform align</code> 都可见。<br>
+      <b>测试</b>：单元 38/38（等价性对照改为平台口径，新增平台适配与同步断言）、监测 17/17、端到端 42/42。
+    </td></tr>
+    <tr><td><b>A1—A3</b><br><span class="small">上一轮</span></td><td>适配层（API / 快照同一接口）、逐期扩展推演（与一次性全图逐数一致）、影响推演页的扩展卡片与注入。</td></tr>
   </tbody></table>
-  <p class="small">下一步（B）需要平台密钥与真实供应关系：把推演网络从「链见概念」整体切到「平台 L4 + 供应关系」，多主体推演的企业改从平台 <code>company_segments</code>、<code>key_tags</code> 取。</p>
+  <p class="small">下一步（B）：平台是否愿意登记依赖度 / 可替代度 / 时滞；104 条链的现评级与 2030 目标、1006 个项目是否进平台；情景空间写入权限（让推演结果直接存成平台的一次情景）。</p>
 </div>
 <div class="footer">网链世界平台 × iChainWorld 对接方案 v0.1 · 平台信息取自 ZJU-REAL/iChainWorld main@d0178bd 的代码与文档 · 2026-12-09</div>
 </section>

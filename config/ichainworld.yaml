@@ -8,23 +8,26 @@
 
 mode: auto                  # auto：有密钥用 api，没有用 snapshot；也可强制 api / snapshot
 api_base: https://app.quant-chi.com/data-workbench/ichainworld
-space: ''                   # 平台空间编码（X-Space）；空 = 密钥默认空间
+space: icw                  # 平台空间编码（X-Space）；空 = 密钥默认空间
 lib: serve                  # serve 读发布快照（推荐，稳定）；prod 读工作版
-timeout_s: 20
+timeout_s: 60
 snapshot: data/ichainworld/snapshot.json
 
-# 平台对象类型与字段（取自平台迁移 002 / 073 / 087）
+# 平台对象类型与字段（实测 2026-12，空间 icw）
+# 节点编码是 B1.01.01.U01（产业链.序.链位置+序），L0—L4；企业产品可能挂 L4 节点
 objects:
-  node:     {type: chain_node, key: node_code, name: node_name, fields: [node_code, node_name, level, parent_code, chain_position, node_type, definition]}
-  company:  {type: company, key: company_id, name: company_name, fields: [company_id, company_name, uscc, province, city, main_business, key_tags]}
-  product:  {type: product, key: product_id, name: product_name, fields: [product_id, company_id, product_name, node_code, concept_code, mount_status]}
+  node:     {type: industry_node,  key: node_code,    name: node_name,    fields: [node_code, node_name, level, parent_code, chain_position, seq_code, assessment, rep_firms_zj]}
+  chain:    {type: industry_chain, key: node_code,    name: node_name,    fields: [node_code, node_name, parent_code, level]}
+  company:  {type: company,        key: company_id,   name: company_name, fields: [company_id, company_name, uscc, province, city, main_business, key_tags, is_key]}
+  product:  {type: product,        key: product_id,   name: product_name, fields: [product_id, company_id, product_name, node_code, concept_code, mount_status, mount_score]}
+  concept:  {type: concept,        key: concept_code, name: concept_name, fields: [concept_code, concept_name, definition]}
+  supply:   {type: supply_relation, key: relation_id, fields: [relation_id, supply_type, supplier_node, demand_node, confidence, status, basis]}
+  event:    {type: event,          key: hotspot_id,   fields: [hotspot_id, hotspot_name, event_time, domain, event_type, subjects, score_total, source_name]}
+  competitiveness: {type: industry_competitiveness_index, key: score_id, fields: [score_id, chain_code, region_code, model_version, stat_date, score_auxiliary, score_balance, score_support, score_potential, total_score, is_current]}
 
-# 平台的供应关系（node_supply_relations 只取 confirmed，经本体关系暴露），供给节点 → 需求节点
-supply_relations:
-  raw_supply:   {label: 原材料, supply_type: RAW}
-  part_supply:  {label: 零部件, supply_type: PART}
-  equip_supply: {label: 设备,   supply_type: EQUIP}
-  serv_supply:  {label: 服务,   supply_type: SERV}
+# 平台的供应关系（supply_relation 对象，只取 confirmed）：供给节点 → 需求节点
+# 实测字段：relation_id / supply_type(RAW·PART·EQUIP·SERV) / supplier_node / demand_node / confidence / status / basis
+supply_types: [RAW, PART, EQUIP, SERV]
 
 # 推演参数：平台供应关系没有依赖度 / 可替代度 / 时滞，按供应类型给默认值（我方设定 H，未校准）
 # 依赖度另乘关系置信度（平台 confidence，缺省 1）

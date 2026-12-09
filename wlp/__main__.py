@@ -17,6 +17,17 @@ def main():
     ap = argparse.ArgumentParser(prog='wlp')
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('import')
+    pf = sub.add_parser('platform', help='iChainWorld 平台：数据源状态 / 同步世界 / 对齐报告 / 概念映射')
+    psub = pf.add_subparsers(dest='sub')
+    for name, help_ in (('status', '平台数据源状态'), ('sync', '把平台世界同步进本地事实区（节点 · 供应链 · 企业 · 产品挂接 · 对照）'),
+                        ('align', '数据对齐报告：平台世界与我方路线图 / 项目的覆盖'), ('map', '平台产品概念 → 产业节点（concept_maps_node）'),
+                        ('snapshot', '把本地世界导出成平台形状的快照（没有密钥时兜底）')):
+        q = psub.add_parser(name, help=help_)
+        q.add_argument('--db', default=None)
+        if name == 'map':
+            q.add_argument('--limit', type=int, default=None)
+        if name == 'snapshot':
+            q.add_argument('--out', default=None)
     sub.add_parser('run')
     sv = sub.add_parser('serve')
     sv.add_argument('--host', default='127.0.0.1')
@@ -170,6 +181,27 @@ def main():
         print('构建身份对照（合入治理决定）：')
         print(' ', json.dumps(governance.rebuild(store.connect()), ensure_ascii=False))
         print(f'完成，用时 {time.time() - t:.0f} 秒')
+    elif a.cmd == 'platform':
+        from pathlib import Path
+        from wlp.platform import Platform
+        P = Platform(Path(a.db) if a.db else None)
+        sub = a.sub or 'status'
+        if sub == 'sync':
+            from wlp.base import sync as SY
+            print(json.dumps(SY.sync_world(P), ensure_ascii=False, indent=1))
+        elif sub == 'align':
+            from wlp.base import sync as SY
+            print(json.dumps(SY.alignment(P), ensure_ascii=False, indent=1))
+        elif sub == 'map':
+            from wlp.base import sync as SY
+            print(json.dumps(SY.map_concepts(P, limit=a.limit), ensure_ascii=False, indent=1))
+        elif sub == 'snapshot':
+            from wlp.base import ichainworld as IC
+            cfg = IC.settings()
+            out = Path(a.out) if a.out else IC.ROOT / cfg['snapshot']
+            print(json.dumps(IC.build_snapshot_from_world(P.W, out, cfg), ensure_ascii=False, indent=1))
+        else:
+            print(json.dumps(P.platform_info(), ensure_ascii=False, indent=1))
     elif a.cmd == 'run':
         from wlp.platform import Platform
         P = Platform()

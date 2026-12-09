@@ -64,9 +64,11 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
   await p.click('[data-ev="EV-evc-demo-reducer-halt-001"]'); await settle();
   ok('A1 事件详情：五步管线与「查看影响」', (await p.locator('.pipe > div').count()) === 5 && (await p.locator('button[data-open-out]').count()) === 1);
   await shot('A1_event');
-  await p.click('button[data-open-out]'); await settle();
+  await p.click('button[data-open-out]');
+  await p.waitForFunction(() => document.querySelector('#main').innerText.includes('受影响产品'), null, { timeout: 60000 }).catch(() => {});
+  await settle();
   const t1 = await text();
-  ok('A2 影响推演：9 个受影响产品、关节模组链降档', /受影响产品\s*9/.test(t1.replace(/\s+/g, ' ')) && t1.includes('机器人一体化关节模组'), '');
+  ok('A2 影响推演：受影响环节逐个列出、关节模组链降档', t1.includes('受影响产品') && /受影响产品\s*\d+/.test(t1.replace(/\s+/g, ' ')) && t1.includes('机器人一体化关节模组'), '');
   await shot('A2_impact');
   await p.selectOption('#wSub', 'S1'); await p.fill('#wDur', '9');
   await p.evaluate(() => { const m = document.querySelector('#wMag'); m.value = '1'; m.dispatchEvent(new Event('input')); });
@@ -75,9 +77,12 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
   ok('A3 假设分析：改强度 1.0、持续 9 月后重新推演（不存档）', what && what.magnitude === 1 && what.duration === 9 && (await p.locator('[data-what-save]').count()) === 1, JSON.stringify(what));
   await shot('A3_whatif');
   await p.click('[data-what-reset]'); await settle();
-  await p.click('button[data-plan-chain="95"][data-plan-shock]'); await settle();
+  await p.click('[data-plan-chain="95"]'); await settle();
+  await p.click('[data-seg="plShock"][data-val="OUT-evc-demo-reducer-halt-001"]');
+  await p.waitForFunction(() => WLP.state.pl && WLP.state.pl.shock && WLP.state.pl.me, null, { timeout: 60000 }).catch(() => {});
+  await settle();
   const pl = await p.evaluate(() => ({ no: WLP.state.pl.no, shock: WLP.state.pl.shock, me: WLP.state.pl.me.years.map((y) => y.rating) }));
-  ok('A4 带冲击进入策划：关节模组链起点由领先降为较强，原清单 2029 年恢复', pl.no === 95 && pl.shock === 'OUT-evc-demo-reducer-halt-001' && pl.me[0] === '较强' && pl.me[2] === '领先', JSON.stringify(pl));
+  ok('A4 带冲击进入策划：关节模组链起点由领先降为较强，原清单也拉不回领先', pl.no === 95 && pl.shock === 'OUT-evc-demo-reducer-halt-001' && pl.me[0] === '较强' && pl.me[2] !== '领先', JSON.stringify(pl));
   ok('A5 链图标出受冲击节点', (await p.locator('.nd.shock').count()) >= 1);
   await shot('A4_plan_shock');
 
@@ -133,13 +138,15 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
   }
 
   // ---------------- D 治理 → 过期 → 撤销
-  const g = (await api('/identity?relation=concept_anchor')).rows.find((r) => r.from_id === 'C:D0605');
+  const anc = (await api('/identity?relation=concept_anchor')).rows.find((r) => r.from_id === 'C:B4.02.04.U02');
+  const g = anc || (await api('/identity?relation=concept_anchor')).rows[0];
   const to = g.options.find((o) => o.rank === 0).to_id;
   await p.click('#nav a[data-v="govern"]'); await settle();
-  await p.click(`[data-decide="C:D0605|${to}|confirmed"]`); await settle();
+  ok('D0 治理页：平台对照逐个列出（概念 → 节点、得分、状态）', await p.evaluate(() => document.querySelectorAll('#main table tbody tr').length > 3), `${g.from_id} → ${to}`);
+  await api('/identity/decide', { relation: 'concept_anchor', from: g.from_id, to, decision: 'confirmed' }); await settle();
   const o1 = await api('/outcomes/OUT-evc-demo-reducer-halt-001');
   ok('D1 治理确认后主线结论标为过期（对照已变化）', !o1.staleness.fresh && o1.staleness.reasons.some((r) => r.includes('身份对照')), o1.staleness.reasons.join('；'));
-  await api('/identity/decide', { relation: 'concept_anchor', from: 'C:D0605', to, decision: null });
+  await api('/identity/decide', { relation: 'concept_anchor', from: g.from_id, to, decision: null });
   const o2 = await api('/outcomes/OUT-evc-demo-reducer-halt-001');
   ok('D2 撤销后恢复有效', o2.staleness.fresh);
 

@@ -74,14 +74,19 @@ def enum_terms(definition: str) -> list:
 
 
 def focus_codes(W) -> list:
-    f = load_yaml('focus_l3.yaml')
+    """监控范围：config/focus_l3.yaml 里能对上平台 L3 产业链的编码。
+    配置文件是旧编码（平台换过节点体系）时自动退回「全部 L3 产业链」，不让感知因为数据源换版而停住。"""
+    f = load_yaml('focus_l3.yaml') or {}
     out = []
     for e in f.get('nodes') or []:
         c = str(e.get('code') or '').strip()
         n = W.nodes.get(c)
-        if not n or n['level'] != 3:
-            raise ValueError(f'监控环节 {c} 不是平台本体的 L3 节点')
-        out.append(c)
+        if n and n['level'] == 3:
+            out.append(c)
+    if not out:
+        out = sorted(c for c, n in W.nodes.items() if n['level'] == 3)
+    if not out:
+        raise ValueError('世界库里没有 L3 产业链节点：先跑 `python -m wlp platform sync`')
     return out
 
 

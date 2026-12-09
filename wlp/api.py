@@ -328,6 +328,9 @@ class App:
         return self._wf
 
     def platform(self, q):
+        if q.get('align'):
+            from wlp.base import sync as SY
+            return dict(info=self.p.platform_info(), align=SY.alignment(self.p))
         return self.p.platform_info()
 
     def expand(self, body):
@@ -459,7 +462,7 @@ class App:
             return MA.handle(self, method, path, q, body, headers=headers, basic_ok=basic_ok)
         if method == 'GET':
             if path == '/api/world': return self.world(q)
-            if (x := m(r'/api/nodes/([\d.]+)')): return self.node(x.group(1))
+            if (x := m(r'/api/nodes/([^/]+)')): return self.node(unquote(x.group(1)))
             if path == '/api/events': return self.events(q)
             if path == '/api/events/stats': return P.events.stats()
             if (x := m(r'/api/events/(.+)')): return self.event(unquote(x.group(1)))

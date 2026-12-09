@@ -14,4 +14,4 @@ data/world_offline_run.db
 data/world_offline_run.*
 data/*.db-shm
 config/ichainworld.env
-data/ichainworld/*.json
+data/ichainworld/snapshot.local.json

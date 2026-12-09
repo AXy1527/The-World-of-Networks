@@ -46,8 +46,18 @@ def apply_group(con, relation: str, from_id: str) -> None:
 
 
 def rebuild(con):
-    """全量重建（导入时用）：重算相似度并合入全部决定"""
-    from wlp.hub.store import World, meta_get
+    """全量重建（导入时用）：重算相似度并合入全部决定。
+
+    平台直接给出的对照（via='platform'）不由本地算法重算 —— 平台是唯一数据源，
+    本地名称相似度只在没有平台对照时兜底；否则平台换了节点体系（4.x → B 编码）后会被旧结果覆盖。
+    平台的对照随 `python -m wlp platform sync` 一起写入。"""
+    from wlp.hub.store import meta_get
+    n = con.execute("SELECT COUNT(*) FROM identity WHERE via='platform'").fetchone()[0]
+    if n:
+        con.execute("DELETE FROM identity WHERE via != 'platform' AND relation IN ('node_anchor','node_concept','concept_map')")
+        con.commit()
+        return dict(mode='platform', platform_rows=n, rebuilt=0)
+    from wlp.hub.store import World
     W = World(con)
     return identity.build(con, W, meta_get(con, 'roadmap_bridge', {}))
 

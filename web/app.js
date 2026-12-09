@@ -29,7 +29,7 @@
   const ENGINES = [['S1', 'supply_cut', '供给中断', -1], ['S3', 'supply_cut', '产能收缩', -1], ['S2', 'capacity_expand', '产能扩张', 1], ['D1', 'demand_shift', '需求扩张', 1],
     ['D2', 'demand_shift', '需求收缩', -1], ['T1', 'tech_substitution', '技术替代', 1], ['P1', 'policy_support', '政策扶持', 1], ['L1', 'firm_migration', '产能迁移', -1]];
 
-  const S = { view: 'events', ev: { tier: 'all', type: '', q: '', sel: null }, node: '4.22.106', out: null, what: null, pl: null, cache: {}, replay: null, gov: 'candidate',
+  const S = { view: 'events', ev: { tier: 'all', type: '', q: '', sel: null }, node: 'B4.02.04', out: null, what: null, pl: null, cache: {}, replay: null, gov: 'exact',
     mon: { tab: 'overview', q: '', from: '', to: '', board: '', track: '', chain: '', category: '', impact: '', origin: '', node: '', days: 30,
       cursor: null, nextCursor: null, selected: null, chainNo: null, briefId: null, newKey: null } };
   const cache = async (k, f) => (S.cache[k] = S.cache[k] || (await f()));
@@ -42,7 +42,7 @@
   function llmBlock(L) {
     if (!L) return '';
     if (L.error) return `<div class="note neg" style="margin-top:10px">大模型抽取失败，已按规则处理：${esc(L.error)}</div>`;
-    const F = L.fields || {}, lab = { event_type: '类型', subject: '主体', object: '客体', direction: '方向', concept: '产品概念', magnitude: '强度', duration: '持续（月）' };
+    const F = L.fields || {}, lab = { event_type: '类型', subject: '主体', object: '客体', direction: '方向', concept: '产业环节', magnitude: '强度', duration: '持续（月）' };
     return `<div class="ai-box"><div class="row" style="margin-bottom:6px">${aiTag}<b class="sm">大模型抽取</b><span class="muted xs">${esc(L.model || '')} · 每项附原文引用，知识状态 I</span></div>
       ${L.rationale ? `<div class="sm" style="margin-bottom:6px">${esc(L.rationale)}</div>` : ''}
       <div class="kv">${Object.entries(F).map(([k, v]) => `<span>${lab[k] || k}</span><span><b>${esc(v.value)}</b> <span class="muted xs">「${esc(v.quote)}」</span></span>`).join('')}</div>
@@ -73,7 +73,7 @@
     const det = sel ? await api('/events/' + encodeURIComponent(sel)) : null;
     await llmInfo();
     return head('var(--event)', '态势感知 · 产业事件库', '事件库',
-      `新近事件进入本体，落到产业节点、企业和产品概念上，可以直接推演；历史事件留在态势感知的原库，平台只读、不搬走。两类事件在这里一起查。当前时点 ${day(st.as_of)}，近 ${st.window_days} 天（${st.window_from} 起）的事件进入本体。`,
+      `新近事件进入本体，落到产业节点、企业和产业环节上，可以直接推演；历史事件留在态势感知的原库，平台只读、不搬走。两类事件在这里一起查。当前时点 ${day(st.as_of)}，近 ${st.window_days} 天（${st.window_from} 起）的事件进入本体。`,
       `<button class="btn" data-v="ontology">事件本体与分层</button><button class="btn ev" data-open-ingest="1">＋ 接入事件</button>`) +
       (S.ingestOpen ? ingestCard() : '') +
       `<div class="row" style="margin-bottom:14px">${seg('evTier', [['all', '全部', cnt('all')], ['ontology', '本体 · 实时', cnt('ontology')], ['source', '原库 · 历史', cnt('source')]], E.tier)}
@@ -118,7 +118,7 @@
       : noSim ? `<div class="note acc">「${esc(ev.type)}」类事件没有沿产业链传导的机制，只进入监测与对象画像，不做影响推演。</div>`
       : `<div class="cta"><div class="tx"><b>推演这个事件的影响</b>${sc.readiness.blocking.map(esc).join('；')}。补齐后即可推演（人工补充的参数记为「假设」）。</div></div>
          <div class="row" style="margin-top:10px">
-           <label class="f">产品概念<input type="text" id="ovConcept" value="${esc(sc.anchor.concept || '')}" placeholder="如 D0605" style="width:96px" /></label>
+           <label class="f">产业环节<input type="text" id="ovConcept" value="${esc(sc.anchor.concept || '')}" placeholder="如 B4.02.04.U02" style="width:96px" /></label>
            <label class="f">情景<select id="ovSub" style="width:120px">${ENGINES.map((x) => `<option value="${x[0]}" ${x[0] === (sc.mapping.subtype || 'S1') ? 'selected' : ''}>${x[0]} ${x[2]}</option>`).join('')}</select></label>
            <label class="f">强度<input type="number" id="ovMag" min="0.05" max="1" step="0.05" value="${P.magnitude.value == null ? 0.5 : P.magnitude.value}" style="width:80px" /></label>
            <label class="f">持续（月）<input type="number" id="ovDur" min="1" max="24" value="${P.duration.value == null ? 3 : P.duration.value}" style="width:80px" /></label>
@@ -160,7 +160,7 @@
     return `<div class="crumb">${d.path.map((p) => `<span><a data-node="${esc(p.code)}">${esc(p.name)}</a></span>`).join('')}</div>` +
       head('var(--accent)', '对象画像 · ' + esc(n.code) + ' · L' + n.level, esc(n.name), n.definition ? esc(n.definition) : '', '') +
       `<div class="grid g4">${kpi('var(--event)', '本体事件 · 实时', ev.counts.ontology, '原库历史事件 ' + ev.counts.source + ' 条')}${kpi('var(--accent)', '挂接企业', n0(d.firms_total), '浙江 ' + n0(d.firms_zj) + ' 家 · 待复核')}
-        ${kpi('var(--sim)', '可推演的产品概念', d.concepts.length, d.concepts.length ? '可作为冲击锚点' : '没有对照到依赖图')}${kpi('var(--plan)', '路线图链内节点', d.roadmap_nodes.length, chains.length ? chains.length + ' 条链可做项目策划' : '')}</div>
+        ${kpi('var(--sim)', '可推演的产业环节', d.concepts.length, d.concepts.length ? '可作为冲击锚点' : '没有对照到依赖图')}${kpi('var(--plan)', '路线图链内节点', d.roadmap_nodes.length, chains.length ? chains.length + ' 条链可做项目策划' : '')}</div>
       <div class="split-r" style="margin-top:16px"><div class="stack">
         <div class="card"><h3>这个对象上的事件<small>跨源查询：本体里的实时事件与原库里的历史事件</small></h3>
           ${ev.ontology.length ? `<div class="sec-h" style="font-size:13px;margin:4px 0 8px">本体 · 实时（${ev.counts.ontology}）</div><div class="ev-list">${ev.ontology.slice(0, 8).map(evCard).join('')}</div>` : ''}
@@ -168,7 +168,7 @@
           ${!ev.ontology.length && !ev.source.length ? '<div class="empty">这个对象上还没有事件</div>' : ''}</div>
         <div class="card"><h3>下级节点<small>${d.children.length}</small></h3><div>${d.children.map((c) => `<a class="chip" data-node="${esc(c.code)}">${esc(c.name)}</a>`).join('') || '<span class="muted">无</span>'}</div></div></div>
       <div class="stack">
-        ${d.concepts.length ? `<div class="card"><h3>推演入口<small>以这里的产品概念为锚点</small></h3>${d.concepts.slice(0, 8).map((c) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line-2)"><span>${esc(c.name)}</span>${stPill(c.status)}<span class="sp"></span><button class="btn sm" data-what-concept="${esc(c.concept)}">假设断供</button></div>`).join('')}</div>` : ''}
+        ${d.concepts.length ? `<div class="card"><h3>推演入口<small>以这里的产业环节为锚点</small></h3>${d.concepts.slice(0, 8).map((c) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line-2)"><span>${esc(c.name)}</span>${stPill(c.status)}<span class="sp"></span><button class="btn sm" data-what-concept="${esc(c.concept)}">假设断供</button></div>`).join('')}</div>` : ''}
         ${chains.length ? `<div class="card"><h3>项目策划入口<small>对应的路线图产业链</small></h3>${chains.slice(0, 8).map((x) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line-2)"><span>${esc(x.chain.replace('产业链', ''))}<span class="muted xs"> · ${esc(x.node)}</span></span><span class="sp"></span><button class="btn sm" data-plan-chain="${x.chain_no}">策划</button></div>`).join('')}</div>` : ''}
         <div class="card"><h3>挂接企业<small>前 ${Math.min(30, d.firms.length)} 家 · 挂接待复核</small></h3><div class="scroll" style="max-height:360px"><table>${d.firms.slice(0, 30).map((f) => `<tr><td>${esc(f.name)}</td><td class="muted sm">${esc(f.city || f.province || '')}</td></tr>`).join('') || '<tr><td class="muted">无</td></tr>'}</table></div></div></div></div>`;
   }
@@ -207,16 +207,16 @@
         <label class="f">持续（月）<input type="number" id="wDur" min="1" max="24" value="${q.duration}" style="width:80px" /></label>
         <button class="btn sim" style="align-self:end" data-what-run="1">假设分析：重新推演</button>
         <span class="sp"></span><span class="muted xs" style="align-self:end">${S.what ? '当前是假设结果，未存档' : '存档结论 · ' + ksPill(o.knowledge_status)}</span></div></div>
-      <div class="grid g4">${kpi('var(--sim)', '受影响产品', r.impact_count, esc(r.engine_label) + ' · ' + esc(r.direction))}${kpi('var(--sim)', '最大影响强度', f3(r.max_peak), '0—1 相对量')}
+      <div class="grid g4">${kpi('var(--sim)', '受影响环节', r.impact_count, esc(r.engine_label) + ' · ' + esc(r.direction))}${kpi('var(--sim)', '最大影响强度', f3(r.max_peak), '0—1 相对量')}
         ${kpi('var(--neg)', '链位势降档', drops.length ? drops.length + '<small>条</small>' : '无', drops.map((c) => esc(c.chain.replace('产业链', '')) + ' ' + c.rating_now + '→' + c.rating_after).join('；') || '波及路线图节点 ' + r.roadmap_nodes.length + ' 个')}
         ${kpi('var(--accent)', '韧性', esc(r.resilience.grade) + '<small>' + r.resilience.score + '</small>', '恢复期约 ' + r.resilience.recovery + ' 期')}</div>
       <div class="split-r" style="margin-top:16px"><div class="stack">
         <div class="card"><h3>传导路径<small>列 = 首次到达的月份；颜色深浅 = 影响强度</small></h3><div class="flow">${flowSvg(r, req)}</div></div>
         ${expandCard(o)}
-        <div class="card"><h3>受影响产品</h3><table><thead><tr><th>产品概念</th><th class="num">首达</th><th class="num">峰值</th><th style="width:28%"></th></tr></thead>${r.hits.map((h) =>
+        <div class="card"><h3>受影响环节</h3><table><thead><tr><th>产业环节</th><th class="num">首达</th><th class="num">峰值</th><th style="width:28%"></th></tr></thead>${r.hits.map((h) =>
           `<tr><td>${esc(h.name)}<div class="muted xs">${h.path.map((p) => esc((r.nodes[p] || {}).name || p)).join(' → ')}</div></td><td class="num tn">T+${h.first_period}</td><td class="num tn">${f3(h.peak)}</td><td><div class="bar"><i style="width:${Math.min(100, (h.peak / Math.max(r.max_peak, 1e-6)) * 100)}%"></i></div></td></tr>`).join('') || '<tr><td class="muted">没有产品超过阈值</td></tr>'}</table></div>
         <div class="card"><h3>省内暴露<small>企业产品挂接待复核，只作摸排线索</small></h3><table><thead><tr><th>平台环节</th><th class="num">强度</th><th class="num">浙江企业</th><th>示例</th></tr></thead>${r.local_exposure.map((e) =>
-          `<tr><td><a data-node="${esc(e.platform_l4)}">${esc(e.platform_l4_name)}</a>${e.is_source ? ' <span class="pill neg">冲击源</span>' : ''}</td><td class="num tn">${f3(e.impact)}</td><td class="num tn">${e.firms_zj}</td><td class="sm ink2">${e.zj_firms.slice(0, 3).map((f) => esc(f.name) + (f.is_subject ? '（主体）' : '')).join('、')}${e.zj_firms.length > 3 ? ' 等' : ''}</td></tr>`).join('') || '<tr><td class="muted">受影响产品没有平台对照</td></tr>'}</table></div></div>
+          `<tr><td><a data-node="${esc(e.platform_l4)}">${esc(e.platform_l4_name)}</a>${e.is_source ? ' <span class="pill neg">冲击源</span>' : ''}</td><td class="num tn">${f3(e.impact)}</td><td class="num tn">${e.firms_zj}</td><td class="sm ink2">${e.zj_firms.slice(0, 3).map((f) => esc(f.name) + (f.is_subject ? '（主体）' : '')).join('、')}${e.zj_firms.length > 3 ? ' 等' : ''}</td></tr>`).join('') || '<tr><td class="muted">受影响环节没有平台对照</td></tr>'}</table></div></div>
       <div class="stack">
         <div class="card"><h3>波及的产业链<small>到项目策划里测试应对方案</small></h3>${chainsHit.length ? chainsHit.map((x) => { const c = r.roadmap_chains.find((y) => y.chain_no === x.chain_no) || {};
           return `<div class="chain-hit"><div class="nm">${esc(x.chain.replace('产业链', ''))}<div class="muted xs">${r.roadmap_nodes.filter((y) => y.chain_no === x.chain_no).map((y) => esc(y.node_name) + ' 降 ' + y.downgrade + ' 档').join('；')}</div></div>${rt(c.rating_now)}<span class="muted">→</span>${rt(c.rating_after)}
@@ -501,13 +501,13 @@
   async function vOntology() {
     const O = await api('/ontology'), st = O.store;
     const fam = O.families || {};
-    return head('var(--accent)', '本体 · 产业事件本体', '产业事件本体与事件库分层', '产业事件本体是网链本体里的一个子本体：事件是对象，落在产业节点、企业和产品概念上；本体规定每类事件能否推演、映射到哪种情景、方向和参数从哪里来。事件库按「该留的留，该进的进」分层。') +
+    return head('var(--accent)', '本体 · 产业事件本体', '产业事件本体与事件库分层', '产业事件本体是网链本体里的一个子本体：事件是对象，落在产业节点、企业和产业环节上；本体规定每类事件能否推演、映射到哪种情景、方向和参数从哪里来。事件库按「该留的留，该进的进」分层。') +
       `<div class="tier">
         <div class="box src"><h4>留在原库<span class="pill line">只读 · 不搬走</span></h4><div class="big">${n0(st.sources.reduce((a, s) => a + s.total - s.in_ontology, 0))}</div><div class="muted sm">条历史事件</div>
           <ul>${st.sources.map((s) => `<li>${esc(s.label)}：${n0(s.total)} 条（${s.available ? '已连接' : '<b style="color:var(--neg)">不可用</b>'}）<div class="muted xs mono">${esc(s.path)}</div></li>`).join('')}</ul></div>
         <div class="mid"><div class="q"><b>跨源查询</b><div style="font-family:var(--f-display);font-size:16px;font-weight:700;line-height:1.5">这个对象上发生了什么？<br>历史上类似的事有哪些？</div><div class="muted xs" style="margin-top:6px">事件库与对象画像用同一个查询，同时返回两层</div></div></div>
         <div class="box onto"><h4>进入本体<span class="pill acc">可行动 · 可推演</span></h4><div class="big">${n0(st.ontology)}</div><div class="muted sm">个事件对象 · 被结论引用 ${st.pinned}</div>
-          <ul>${Object.entries(st.reasons).map(([k, v]) => `<li>${esc(REASON[k] || k)}：${v}</li>`).join('')}<li>落到节点 / 企业 / 产品概念，生成情景，可推演</li></ul></div></div>
+          <ul>${Object.entries(st.reasons).map(([k, v]) => `<li>${esc(REASON[k] || k)}：${v}</li>`).join('')}<li>落到节点 / 企业 / 产业环节，生成情景，可推演</li></ul></div></div>
       <div class="card" style="margin-top:16px"><h3>进出规则<small>config/event_store.yaml</small></h3>
         <div class="row"><span class="ink2 sm">当前时点 <b class="tn">${day(st.as_of)}</b>，时间窗 <b>${st.window_days}</b> 天（${st.window_from} 起）。进入：时间窗内 · 平台接入 · 人工纳入；退出：过窗且未被纳入、未被结论引用。</span><span class="sp"></span>
           <input type="text" id="sweepAt" value="${esc(day(st.as_of))}" style="width:120px" /><button class="btn" data-sweep="1">按此时点刷新本体事件</button></div>
@@ -522,12 +522,25 @@
     model: ['模型层', '事件类型、情景小类、参数定义、行动目录 —— 事件与情景在这里建模', '#6A43B0'],
     hypothesis: ['假设区', 'H · 情景、推演结果、方案；只引用事实区，不能修改事实区', '#B4772A'] };
   async function vHub() {
-    const [M, A] = await Promise.all([cache('hubModel', () => api('/hub/model')), api('/agents')]);
+    const [M, A, PL] = await Promise.all([cache('hubModel', () => api('/hub/model')), api('/agents'),
+      cache('platAlign', () => api('/platform?align=1').catch(() => null))]);
     const ps = Object.entries(M.params), cal = ps.filter(([, v]) => v.calibrated).length;
     const owners = {}; ps.forEach(([k, v]) => (owners[v.owner] = owners[v.owner] || []).push([k, v]));
     const OWN = { event_to_scenario: '事件 → 情景', impact: '影响推演', swarm: '多主体推演', plan: '项目策划' };
     return head('#6A43B0', '本体中枢', '本体中枢：世界状态与智能体协作的黑板',
       '三层架构的中间层。中枢只放「世界状态」：别的智能体要用、需要治理、结论要追溯、丢了不能重算的信息。事实区与假设区分开：推演、策划写假设区，写事实区会被拒绝；智能体之间不直接传数据，只经中枢读写。') +
+      (() => {
+        if (!PL) return '';
+        const i = PL.info || {}, a = PL.align || {}, sy = a.sync || {};
+        return `<div class="card" style="margin-bottom:16px"><h3>数据源：iChainWorld 本体智能平台<small>${i.ok ? (i.kind === 'api' ? '开放 API · 实时' : '离线快照') : '不可用'} · ${esc(i.version || '')}${sy.at ? ' · 同步于 ' + day(sy.at) : ''}</small></h3>
+          <div class="grid g4">
+            ${kpi('#6A43B0', '产业节点', a.l4_nodes || '—', `${a.platform_nodes || 0} 个含上层（领域 / 板块 / 赛道 / 链）`)}
+            ${kpi('#6A43B0', '供应关系', a.edges || '—', '平台 supply_relation（只取 confirmed）')}
+            ${kpi('#6A43B0', '企业 / 省内产品', `${a.companies || '—'} / ${a.products || '—'}`, '省内企业的已挂接产品进本地库')}
+            ${kpi('#6A43B0', '版本', esc(String(i.version || '').replace('api:', '')), i.space ? '空间 ' + esc(i.space) : '')}
+          </div>
+          <div class="note" style="margin-top:10px">我方扩展对齐到平台：路线图链内节点 ${a.roadmap_mapped || 0}/${a.roadmap_nodes || 0}（名称匹配，可复核）；产业链 ${a.roadmap_chains_mapped || 0}/${a.roadmap_chains || 0}；项目 ${a.projects_mapped || 0}/${a.projects || 0}。未对齐的节点不参与链降档与项目叠加。<br>平台没有「依赖度 / 可替代度 / 时滞」，按供应类型给默认值（H，未校准）；推演结果引用平台版本，平台发新版后结论自动过期。</div></div>`;
+      })() +
       `<div class="hub-zones">${['fact', 'model', 'hypothesis'].map((z) => `<div class="hz" style="--c:${ZONE_CN[z][2]}"><div class="hz-h"><b>${ZONE_CN[z][0]}</b><span>${esc(ZONE_CN[z][1])}</span></div>
         ${M.zones[z].map((o) => `<div class="hz-o"><b>${esc(o.label)}</b> <span class="mono xs muted">${esc(o.type)}</span><div class="xs ink2">${esc(o.meaning)}</div></div>`).join('')}</div>`).join('')}</div>
       <div class="grid g2" style="margin-top:16px">
@@ -592,9 +605,9 @@
     const d = await api('/identity?relation=concept_anchor');
     const F = { candidate: (r) => r.status === 'candidate', decided: (r) => r.options.some((o) => o.decision), exact: (r) => r.status === 'exact' || r.status === 'confirmed', unmapped: (r) => r.status === 'unmapped' || r.status === 'rejected' };
     const rows = d.rows.filter(F[S.gov]);
-    return head('var(--accent)', '本体 · 治理', '身份对照治理', '链见产品概念与平台产业节点之间的对照是推演的桥：事件落到平台节点，经对照找到产品概念，才能沿依赖图传导。候选对照需要人确认；确认或驳回立即生效，依赖旧对照的推演结论会标为过期。') +
+    return head('var(--accent)', '本体 · 治理', '身份对照治理', '链见产业环节与平台产业节点之间的对照是推演的桥：事件落到平台节点，经对照找到产业环节，才能沿依赖图传导。候选对照需要人确认；确认或驳回立即生效，依赖旧对照的推演结论会标为过期。') +
       `<div class="row" style="margin-bottom:14px">${seg('gov', [['candidate', '待确认', d.rows.filter(F.candidate).length], ['decided', '已有决定', d.rows.filter(F.decided).length], ['exact', '一致 / 已确认', d.rows.filter(F.exact).length], ['unmapped', '未对照', d.rows.filter(F.unmapped).length]], S.gov)}<span class="sp"></span><span class="muted xs mono">对照版本 ${esc(d.version)}</span></div>
-      <div class="card"><table><thead><tr><th>产品概念</th><th>对照到的平台节点</th><th>状态</th><th>操作</th></tr></thead>${rows.slice(0, 150).map((g) => {
+      <div class="card"><table><thead><tr><th>产业环节</th><th>对照到的平台节点</th><th>状态</th><th>操作</th></tr></thead>${rows.slice(0, 150).map((g) => {
         const a = g.options.find((o) => o.rank === 0) || g.options[0];
         return `<tr><td><b>${esc(g.name)}</b><div class="muted xs">${esc(g.from_id)} · ${esc(g.group)}</div></td><td>${a ? `<a data-node="${esc(a.to_id.slice(2))}">${esc(a.to_name)}</a> <span class="muted xs">${esc(a.to_id.slice(2))} · ${a.score}</span>${a.note ? `<div class="muted xs">${esc(a.note)}</div>` : ''}` : '<span class="muted">—</span>'}</td><td>${stPill(g.status)}</td>
           <td style="white-space:nowrap">${a ? (a.decision ? `<button class="btn sm" data-decide="${esc(g.from_id)}|${esc(a.to_id)}|">撤销</button>` : `<button class="btn sm" data-decide="${esc(g.from_id)}|${esc(a.to_id)}|confirmed">确认</button> <button class="btn sm" data-decide="${esc(g.from_id)}|${esc(a.to_id)}|rejected">驳回</button>`) : ''}</td></tr>`; }).join('')}</table></div>`;
@@ -604,12 +617,12 @@
   async function vWorld() {
     const w = await cache('world', () => api('/world')), c = w.counts;
     const l1 = w.tree.filter((t) => t.level === 1);
-    return head('var(--accent)', '本体 · 世界', '世界与数据来源', '网链本体是大世界：产业节点、企业、产品概念、路线图链与项目。产业事件本体建在它上面；本平台不重建完整本体，只导入推演需要的部分，并与之对照。') +
+    return head('var(--accent)', '本体 · 世界', '世界与数据来源', '网链本体是大世界：产业节点、企业、产业环节、路线图链与项目。产业事件本体建在它上面；本平台不重建完整本体，只导入推演需要的部分，并与之对照。') +
       `<div class="grid g4">${kpi('var(--accent)', '产业节点', n0(c.IndustryNode), 'L3 产业链 ' + w.tree.filter((t) => t.level === 3).length + ' 条')}${kpi('var(--accent)', '企业 · 产品挂接', n0(c.Enterprise), n0(c.Product) + ' 条挂接')}
-        ${kpi('var(--sim)', '产品概念 · 依赖边', c.ProductConcept + ' · ' + c.Dependency, '推演沿依赖边传导')}${kpi('var(--plan)', '路线图链 · 项目', c.RoadmapChain + ' · ' + n0(c.Project), n0(c.ChainNode) + ' 个链内节点')}</div>
+        ${kpi('var(--sim)', '产业环节 · 依赖边', c.ProductConcept + ' · ' + c.Dependency, '推演沿依赖边传导')}${kpi('var(--plan)', '路线图链 · 项目', c.RoadmapChain + ' · ' + n0(c.Project), n0(c.ChainNode) + ' 个链内节点')}</div>
       <div class="card" style="margin-top:16px"><h3>数据来源<small>导入后平台运行不依赖来源文件；事件不导入，见产业事件本体</small></h3><table><thead><tr><th>来源</th><th class="num">行数</th><th>说明</th><th>摘要</th></tr></thead>${w.sources.map((s) =>
         `<tr><td class="mono">${esc(s.name)}</td><td class="num tn">${n0(s.rows)}</td><td class="sm">${esc(s.note)}<div class="muted xs">${esc(s.path.replace(/^.*Claw-2\//, ''))}</div></td><td class="mono">${esc(s.sha16)}</td></tr>`).join('')}</table></div>
-      <div class="card"><h3>世界的结构<small>板块 → 业务方向 → 产业链；数字 = 挂接企业；紫框 = 有可推演的产品概念</small></h3>
+      <div class="card"><h3>世界的结构<small>板块 → 业务方向 → 产业链；数字 = 挂接企业；紫框 = 有可推演的产业环节</small></h3>
         ${l1.map((a) => `<div class="tree-l1">${esc(a.name)}</div>` + w.tree.filter((t) => t.level === 2 && t.parent === a.code).map((b) =>
           `<div class="tree-l2">${esc(b.name)}</div><div>${w.tree.filter((t) => t.level === 3 && t.parent === b.code).map((t) => `<span class="l3 ${t.concepts ? 'has' : ''}" data-node="${esc(t.code)}">${esc(t.name)}<b>${t.firms}</b></span>`).join('')}</div>`).join('')).join('')}</div>`;
   }
