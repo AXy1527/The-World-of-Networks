@@ -738,11 +738,13 @@ def _():
 def _():
     from wlp.base import ichainworld as IC
     from wlp.hub.sim import expanding as X
-    base = X.run('4.22.106.5', 0.6, IC.SnapshotSource(IC.settings()), periods=12)
-    inj = X.run('4.22.106.5', 0.6, IC.SnapshotSource(IC.settings()), periods=12,
-                events=[dict(at=0, node='4.22.106.8', kind='shock', value=0.7, why='态势感知：又一处停产', event_id='EV-x')])
+    snap = IC.SnapshotSource(IC.settings())          # 同步时导出的平台快照，与在线同一份数据
+    other = next(c for c in ('B1.01.01.M01', 'B3.05.04.U01', 'B4.02.06.M01') if snap.node(c))
+    base = X.run('B4.02.04.U02', 0.6, IC.SnapshotSource(IC.settings()), periods=12)
+    inj = X.run('B4.02.04.U02', 0.6, IC.SnapshotSource(IC.settings()), periods=12,
+                events=[dict(at=0, node=other, kind='shock', value=0.7, why='态势感知：又一处停产', event_id='EV-x')])
     assert len(inj['nodes']) > len(base['nodes']), '注入的环节应进图'
-    assert any(n['code'] == '4.22.106.8' and n['why'].startswith('态势注入') for n in inj['nodes'])
+    assert any(n['code'] == other and n['why'].startswith('态势注入') for n in inj['nodes'])
     assert inj['extra_shocks'] and inj['extra_shocks'][0]['value'] == 0.7
     assert max(h['peak'] for h in inj['hits']) >= max(h['peak'] for h in base['hits'])
     Q = Platform(_copy_db())

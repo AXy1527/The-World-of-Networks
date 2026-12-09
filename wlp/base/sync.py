@@ -190,6 +190,9 @@ def sync_world(P, src=None, jobs: int = 8, companies: str = 'all', with_concepts
     con.execute('INSERT OR REPLACE INTO source(name,path,sha16,rows,imported_at,note) VALUES(?,?,?,?,?,?)',
                 ('platform.ichainworld', f"api:{src.kind}", sha16_bytes(sig.encode()), stage['nodes'], doc['at'],
                  f"iChainWorld 平台同步 {doc['version']}：节点 {stage['nodes']} · 供应关系 {stage['edges']} · 企业 {stage['companies']} · 省内产品 {stage['products_zj']}"))
+    # 世界对象现在只来自平台：旧的导入来源登记（链见 / 平台 xlsx / 企业产品表）已不代表数据来源，清掉；
+    # 路线图与项目仍是我方数据，保留它的登记。
+    con.execute("DELETE FROM source WHERE name NOT IN ('roadmap', 'platform.ichainworld')")
     # 旧导入管线留下的对照线索（roadmap_bridge / lianjian_version）在换数据源后已失效，清掉免得被再次使用
     for k in ('roadmap_bridge', 'lianjian_version'):
         con.execute('DELETE FROM meta WHERE key=?', (k,))

@@ -65,10 +65,10 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
   ok('A1 事件详情：五步管线与「查看影响」', (await p.locator('.pipe > div').count()) === 5 && (await p.locator('button[data-open-out]').count()) === 1);
   await shot('A1_event');
   await p.click('button[data-open-out]');
-  await p.waitForFunction(() => document.querySelector('#main').innerText.includes('受影响产品'), null, { timeout: 60000 }).catch(() => {});
+  await p.waitForFunction(() => document.querySelector('#main').innerText.includes('受影响环节'), null, { timeout: 60000 }).catch(() => {});
   await settle();
   const t1 = await text();
-  ok('A2 影响推演：受影响环节逐个列出、关节模组链降档', t1.includes('受影响产品') && /受影响产品\s*\d+/.test(t1.replace(/\s+/g, ' ')) && t1.includes('机器人一体化关节模组'), '');
+  ok('A2 影响推演：受影响环节逐个列出、关节模组链降档', t1.includes('受影响环节') && /受影响环节\s*\d+/.test(t1.replace(/\s+/g, ' ')) && t1.includes('机器人一体化关节模组'), '');
   await shot('A2_impact');
   await p.selectOption('#wSub', 'S1'); await p.fill('#wDur', '9');
   await p.evaluate(() => { const m = document.querySelector('#wMag'); m.value = '1'; m.dispatchEvent(new Event('input')); });
@@ -169,7 +169,9 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
 
   // ---------------- F 三层架构：本体中枢总览 · 智能体工作台工作流
   {
-    await p.click('#nav a[data-v="hub"]'); await settle();
+    await p.click('#nav a[data-v="hub"]');
+    await p.waitForSelector('.hz', { timeout: 30000 }).catch(() => {});
+    await settle();
     const hz = await p.evaluate(() => ({ zones: document.querySelectorAll('.hz').length, objs: document.querySelectorAll('.hz-o').length, text: document.querySelector('#main').innerText }));
     ok('F1 中枢总览：事实区 / 模型层 / 假设区三栏，参数登记、行动目录、函数登记可见', hz.zones === 3 && hz.objs >= 12 && hz.text.includes('参数登记') && hz.text.includes('统一行动目录') && hz.text.includes('全部可定位'), `${hz.zones} 区 ${hz.objs} 类对象`);
     await p.click('#nav a[data-v="agents"]'); await settle();
