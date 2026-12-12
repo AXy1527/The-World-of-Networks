@@ -100,7 +100,7 @@ python -m wlp monitor ask "最近昇腾在先进封装上有什么变化？" --b
 python -m wlp monitor status
 ```
 
-详细部署、回补、OAG/MCP 合同见 [docs/monitor_oag.md](./docs/monitor_oag.md)。
+详细部署、回补、OAG/MCP 合同见 [docs/monitor_oag.md](./docs/monitor_oag.md)；这次升级的完整说明见 [docs/ai-native-monitor-upgrade.md](./docs/ai-native-monitor-upgrade.md)。
 
 ## 运行
 
