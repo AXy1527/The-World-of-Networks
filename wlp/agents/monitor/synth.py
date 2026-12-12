@@ -217,8 +217,10 @@ def synthesize_brief(con, llm, kind='daily', scope_type='global', scope_id=None,
     until = date.today().isoformat()
     since = (date.today() - timedelta(days=days)).isoformat()
     items = items if items is not None else _items(con, since, until, 1, 60)
-    items = [x for x in items if not scope_id or any(str(c['no']) == str(scope_id) for c in x.get('chains') or [])
-             or (scope_type == 'board' and any(c['board'] == scope_id for c in x.get('chains') or []))]
+    if scope_type == 'chain' and scope_id:
+        items = [x for x in items if any(str(c['no']) == str(scope_id) for c in x.get('chains') or [])]
+    elif scope_type == 'board' and scope_id:
+        items = [x for x in items if any(c['board'] == scope_id for c in x.get('chains') or [])]
     if not items:
         return dict(ok=False, reason='no_items')
     r = _brief_doc(con, llm, kind, scope_type, scope_id, items)
@@ -236,6 +238,43 @@ def synthesize_brief(con, llm, kind='daily', scope_type='global', scope_id=None,
                  digest(doc), _now()))
     con.commit()
     return dict(ok=True, id=doc['id'], title=doc['title'], items=len(items), method=r.get('method'))
+
+
+def brief_for_scope(con, llm, scope_type: str, scope_id: str, days: int = 7) -> dict:
+    """按链/企业/事件生成简报。事件 scope_id 传动态 ID；关联同链动态一起写。"""
+    until = date.today().isoformat()
+    since = (date.today() - timedelta(days=int(days))).isoformat()
+    items = _items(con, since, until, 1, 200)
+    if scope_type == 'chain':
+        items = [x for x in items if any(str(c['no']) == str(scope_id) for c in x.get('chains') or [])]
+    elif scope_type == 'enterprise':
+        ids = [r['item_id'] for r in con.execute(
+            "SELECT item_id FROM monitor_link WHERE target_type='enterprise' AND target_id=?", (str(scope_id),))]
+        items = [x for x in items if x['id'] in set(ids)]
+    elif scope_type == 'event':
+        row = con.execute('''SELECT i.*,c.impact,c.category,c.summary,c.industry_impact,c.zhejiang_impact,c.method,c.confidence
+                             FROM monitor_item i LEFT JOIN monitor_classification c ON c.item_id=i.id
+                             WHERE i.id=?''', (str(scope_id),)).fetchone()
+        if not row:
+            return dict(ok=False, reason='event_not_found')
+        chains = {l['target_id'] for l in con.execute(
+            "SELECT target_id FROM monitor_link WHERE item_id=? AND target_type='chain'", (str(scope_id),))}
+        related = [x for x in items if x['id'] == str(scope_id) or any(str(c['no']) in chains for c in x.get('chains') or [])]
+        if not related:
+            x = dict(row)
+            x['chains'] = [dict(no=l['target_id'], name=l['target_id'], board='', track='')
+                           for l in con.execute("SELECT target_id FROM monitor_link WHERE item_id=? AND target_type='chain'", (str(scope_id),))]
+            items = [x]
+        else:
+            items = related
+    elif scope_type == 'board':
+        items = [x for x in items if any(c['board'] == scope_id for c in x.get('chains') or [])]
+    else:
+        return dict(ok=False, reason='bad_scope')
+    if not items:
+        return dict(ok=False, reason='no_items')
+    return synthesize_brief(con, llm, kind='scope', scope_type=scope_type, scope_id=scope_id,
+                            items=items, days=days)
 
 
 def daily_briefs(con, llm=None) -> dict:

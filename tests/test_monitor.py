@@ -57,6 +57,9 @@ class StubLLM:
                                               summary='测试摘要', industry_impact='测试影响',
                                               zhejiang_impact='无直接浙江关联', quote='测试',
                                               entities={})]}, model='stub', cached=False)
+        if purpose == 'monitor_ask.v1':
+            return {'data': {'answer': '测试回答 [D1]', 'citations': ['D1'], 'followups': ['继续观察'], 'caveats': ''},
+                    'model': 'stub', 'cached': False, 'tokens': 100, 'cost': 0.001}
         if purpose == 'monitor_causal.v1':
             return dict(data={'chains': [dict(title='测试链', thesis='测试论点', steps=[
                 dict(role='触发', text='a', refs=['I1', 'I999']), dict(role='传导', text='b', refs=['I2']),
@@ -274,6 +277,54 @@ def test_charts():
     assert bad == [] and dropped2, (bad, dropped2)
 
 
+@case('语义层 + 资产 + 向量')
+def test_semantic_assets():
+    sem = synth  # no-op to keep import used
+    from wlp.agents.monitor import semantic, assets
+    s = semantic.build(CON)
+    assert s['terms'] > 1000 and s['metrics'] >= 4, s
+    ctx = semantic.context(CON, chain=18, q='半导体材料')
+    assert ctx['chain']['no'] == 18 and ctx['counts']['terms'] > 0
+    a = assets.build(CON)
+    assert a['total'] > 300 and a['embedded'] == a['total'], a
+    assert assets.list_assets(CON, kind='chain', limit=5)['total'] > 0
+    assert assets.asset(CON, 'CA-18')['kind'] == 'chain'
+    hits = assets.search_assets(CON, '半导体材料', limit=5)
+    assert hits, hits
+
+
+@case('Ask：回答带引用并记录运行')
+def test_ask():
+    from wlp.agents.monitor import ask
+    iid = CON.execute("SELECT id FROM monitor_item WHERE origin='web' ORDER BY created_at DESC LIMIT 1").fetchone()['id']
+    r = ask.ask(CON, StubLLM(), '半导体材料最近有什么变化？', {'chain': 18})
+    assert r['status'] in ('done', 'fallback'), r
+    assert r['citations_refs'] == ['D1'], r
+    assert CON.execute('SELECT COUNT(*) c FROM monitor_agent_run').fetchone()['c'] >= 1
+    assert ask.history(CON, 5)
+
+
+@case('订阅预警')
+def test_subscriptions():
+    from wlp.agents.monitor import subscriptions
+    s = subscriptions.create(CON, scope_type='chain', scope_id=18, min_impact=1)
+    assert s['id'].startswith('SUB-')
+    r = subscriptions.check(CON)
+    assert r['subscriptions'] >= 1
+    assert subscriptions.list_all(CON)
+    assert subscriptions.remove(CON, s['id'])
+
+
+@case('链/事件简报')
+def test_scoped_brief():
+    from wlp.agents.monitor import synth as S2
+    iid = CON.execute("SELECT id FROM monitor_item WHERE origin='web' ORDER BY created_at DESC LIMIT 1").fetchone()['id']
+    r = S2.brief_for_scope(CON, StubLLM(), 'chain', 18, days=30)
+    assert r.get('ok') or r.get('reason') == 'no_items', r
+    r2 = S2.brief_for_scope(CON, StubLLM(), 'event', iid, days=30)
+    assert r2.get('ok') or r2.get('reason') == 'no_items', r2
+
+
 @case('不改平台 identity / world_version')
 def test_no_platform_mutation():
     w1 = store.World(CON).version
@@ -302,7 +353,7 @@ def test_mcp():
     import asyncio
     mcp = mcp_server.create_server()
     tools = asyncio.run(mcp.list_tools())
-    assert len(tools) == 12, [t.name for t in tools]
+    assert len(tools) == 15, [t.name for t in tools]
 
 
 def main():

@@ -9,7 +9,9 @@ from urllib.parse import unquote
 
 from wlp.util import DB_PATH
 from . import auth, config, crosswalk
+from . import ask as ASK, assets as ASSETS, semantic as SEM, subscriptions as SUB
 from .auth import AuthError, RateLimited
+from .gateway import Gateway
 from .query import MonitorReader
 
 
@@ -44,7 +46,11 @@ def _reader(app):
     return MonitorReader(_db(app))
 
 
-def _oag(app, path, q, headers, basic_ok):
+def _write_con(app):
+    return auth.connect(_db(app))
+
+
+def _oag(app, method, path, q, body, headers, basic_ok):
     con = auth.connect(_db(app))
     key = None
     r = None
@@ -53,6 +59,11 @@ def _oag(app, path, q, headers, basic_ok):
     try:
         if not basic_ok:
             key = auth.verify(con, (headers or {}).get('Authorization'), 'read:oag')
+        if method == 'POST' and path == '/api/oag/v1/ask':
+            b = body or {}
+            out = ASK.ask(con, Gateway(con), str(b.get('question') or ''), b.get('scope') or {},
+                          key_id=(key or {}).get('id') if key else None, mode=str(b.get('mode') or 'answer'))
+            return _envelope(out)
         r = _reader(app)
         try:
             if path == '/api/oag/v1/health':
@@ -95,6 +106,18 @@ def _oag(app, path, q, headers, basic_ok):
                 rows = [dict(x) for x in con.execute(
                     'SELECT * FROM monitor_crosswalk LIMIT ?', (int(_q1(q, 'limit', 500)),))]
                 return _envelope(dict(rows=rows, count=len(rows)))
+            if path == '/api/oag/v1/semantic':
+                return _envelope(SEM.context(con, chain=_q1(q, 'chain'), node=_q1(q, 'node'),
+                                             enterprise=_q1(q, 'enterprise'), q=_q1(q, 'q')))
+            if path == '/api/oag/v1/assets':
+                return _envelope(ASSETS.list_assets(con, kind=_q1(q, 'kind'), q=_q1(q, 'q'),
+                                                    limit=int(_q1(q, 'limit', 30)), offset=int(_q1(q, 'offset', 0))))
+            if (m := re.fullmatch(r'/api/oag/v1/assets/(.+)', path)):
+                return _envelope(ASSETS.asset(con, unquote(m.group(1))))
+            if path == '/api/oag/v1/agent/runs':
+                return _envelope(dict(rows=ASK.history(con, limit=int(_q1(q, 'limit', 20)))))
+            if path == '/api/oag/v1/impact':
+                return _envelope(ASSETS.impact(con))
             raise KeyError(path)
         finally:
             if r is not None:
@@ -133,11 +156,18 @@ def _openapi() -> dict:
                     'GET /api/oag/v1/context?chain=&node=&enterprise=&days=',
                     'GET /api/oag/v1/stats', 'GET /api/oag/v1/runs',
                     'GET /api/oag/v1/crosswalk',
+                    'POST /api/oag/v1/ask {question, scope}',
+                    'GET /api/oag/v1/semantic?chain=&node=&enterprise=&q=',
+                    'GET /api/oag/v1/assets?kind=&q=&limit=&offset=',
+                    'GET /api/oag/v1/assets/{id}',
+                    'GET /api/oag/v1/agent/runs?limit=',
+                    'GET /api/oag/v1/impact',
                 ],
                 mcp_tools=['search_industry_dynamics', 'get_industry_dynamic', 'list_industry_chains',
                            'get_industry_chain_dynamics', 'get_industry_chain_daily', 'list_causal_chains',
                            'get_causal_chain', 'list_industry_briefs', 'get_industry_brief',
-                           'get_monitor_stats', 'get_platform_chain', 'get_platform_node'])
+                           'get_monitor_stats', 'get_platform_chain', 'get_platform_node',
+                           'ask_industry_situation', 'get_semantic_context', 'get_industry_asset'])
 
 
 def _monitor(app, method, path, q, body):
@@ -177,6 +207,51 @@ def _monitor(app, method, path, q, body):
                     'SELECT * FROM monitor_crosswalk WHERE (? IS NULL OR source=?) ORDER BY source,source_id LIMIT ?',
                     (_q1(q, 'source'), _q1(q, 'source'), int(_q1(q, 'limit', 500))))]
                 return dict(rows=rows, count=len(rows))
+            if path == '/api/monitor/semantic':
+                con = _write_con(app)
+                try:
+                    return SEM.context(con, chain=_q1(q, 'chain'), node=_q1(q, 'node'),
+                                       enterprise=_q1(q, 'enterprise'), q=_q1(q, 'q'))
+                finally:
+                    con.close()
+            if path == '/api/monitor/assets':
+                con = _write_con(app)
+                try:
+                    return ASSETS.list_assets(con, kind=_q1(q, 'kind'), q=_q1(q, 'q'),
+                                              limit=int(_q1(q, 'limit', 30)), offset=int(_q1(q, 'offset', 0)))
+                finally:
+                    con.close()
+            if (m := re.fullmatch(r'/api/monitor/assets/(.+)', path)):
+                con = _write_con(app)
+                try:
+                    return ASSETS.asset(con, unquote(m.group(1)))
+                finally:
+                    con.close()
+            if path == '/api/monitor/assistant/runs':
+                con = _write_con(app)
+                try:
+                    return dict(rows=ASK.history(con, limit=int(_q1(q, 'limit', 20))))
+                finally:
+                    con.close()
+            if path == '/api/monitor/impact':
+                con = _write_con(app)
+                try:
+                    return ASSETS.impact(con)
+                finally:
+                    con.close()
+            if path == '/api/monitor/subscriptions':
+                con = _write_con(app)
+                try:
+                    return dict(rows=SUB.list_all(con), count=len(SUB.list_all(con)))
+                finally:
+                    con.close()
+            if path == '/api/monitor/alerts':
+                con = _write_con(app)
+                try:
+                    rows = SUB.alerts(con, limit=int(_q1(q, 'limit', 50)), unread=_q1(q, 'unread') == '1')
+                    return dict(rows=rows, count=len(rows))
+                finally:
+                    con.close()
         if method == 'POST':
             if path == '/api/monitor/run':
                 from . import scheduler
@@ -218,6 +293,61 @@ def _monitor(app, method, path, q, body):
                     return crosswalk.build(con)
                 finally:
                     con.close()
+            if path == '/api/monitor/ask':
+                b = body or {}
+                con = _write_con(app)
+                try:
+                    return ASK.ask(con, Gateway(con), str(b.get('question') or ''), b.get('scope') or {},
+                                   mode=str(b.get('mode') or 'answer'))
+                finally:
+                    con.close()
+            if path == '/api/monitor/assets/rebuild':
+                con = _write_con(app)
+                try:
+                    s = SEM.build(con)
+                    a = ASSETS.build(con)
+                    return dict(semantic=s, assets=a)
+                finally:
+                    con.close()
+            if path == '/api/monitor/briefs/generate':
+                b = body or {}
+                con = _write_con(app)
+                try:
+                    from .synth import brief_for_scope
+                    return brief_for_scope(con, Gateway(con), str(b.get('scope_type') or 'chain'),
+                                           str(b.get('scope_id') or ''), days=int(b.get('days') or 7))
+                finally:
+                    con.close()
+            if path == '/api/monitor/subscriptions':
+                b = body or {}
+                con = _write_con(app)
+                try:
+                    return SUB.create(con, owner=str(b.get('owner') or 'researcher'),
+                                      scope_type=str(b.get('scope_type') or 'chain'),
+                                      scope_id=b.get('scope_id'), keyword=str(b.get('keyword') or ''),
+                                      min_impact=int(b.get('min_impact') or 8),
+                                      frequency=str(b.get('frequency') or 'daily'),
+                                      channel=str(b.get('channel') or 'page'))
+                finally:
+                    con.close()
+            if (m := re.fullmatch(r'/api/monitor/subscriptions/([^/]+)/delete', path)):
+                con = _write_con(app)
+                try:
+                    return dict(deleted=SUB.remove(con, m.group(1)))
+                finally:
+                    con.close()
+            if path == '/api/monitor/subscriptions/check':
+                con = _write_con(app)
+                try:
+                    return SUB.check(con)
+                finally:
+                    con.close()
+            if (m := re.fullmatch(r'/api/monitor/alerts/([^/]+)/read', path)):
+                con = _write_con(app)
+                try:
+                    return dict(read=SUB.mark_read(con, m.group(1)))
+                finally:
+                    con.close()
         raise KeyError(path)
     finally:
         r.close()
@@ -225,5 +355,5 @@ def _monitor(app, method, path, q, body):
 
 def handle(app, method, path, q, body, headers=None, basic_ok=False):
     if path.startswith('/api/oag/v1/'):
-        return _oag(app, path, q, headers or {}, basic_ok)
+        return _oag(app, method, path, q, body, headers or {}, basic_ok)
     return _monitor(app, method, path, q, body)

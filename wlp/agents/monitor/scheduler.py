@@ -62,8 +62,11 @@ def trigger(mode: str = 'daily', budget: int | None = None, kind: str = 'collect
             from wlp.agents.llm import Client
             llm = Client(con)
             if kind == 'collect':
-                from . import collect
+                from . import collect, semantic, assets, subscriptions
                 collect.run(mode=mode, budget=budget, trigger=trigger_name, llm=llm)
+                semantic.build(con)
+                assets.build(con)
+                subscriptions.check(con)
             elif kind == 'synth':
                 from . import synth
                 synth.run_all(con, llm)
@@ -117,6 +120,10 @@ def loop():   # pragma: no cover —— 由 compose 的 world-monitor 调用
             llm = Client(con)
             if last_collect < _last_slot(now, str(sched.get('collect_at') or '06:10')).timestamp():
                 collect.run(mode='daily', trigger='schedule', llm=llm)
+                from . import semantic, assets, subscriptions
+                semantic.build(con)
+                assets.build(con)
+                subscriptions.check(con)
                 last_collect = time.time()
             if last_brief < _last_slot(now, str(sched.get('daily_brief_at') or '07:30')).timestamp():
                 synth.daily_briefs(con, llm)

@@ -10,7 +10,10 @@ import inspect
 import json
 from functools import wraps
 
+from wlp.util import DB_PATH
 from .query import MonitorReader
+from . import ask as ASK, assets as ASSETS, auth, semantic as SEM
+from .gateway import Gateway
 
 
 def _j(x) -> str:
@@ -112,6 +115,37 @@ def register(mcp):
     def get_platform_node(r: MonitorReader, code: str, days: int = 14) -> str:
         """平台产业节点上下文与相关动态。"""
         return _j(r.context(node=code, days=days))
+
+    @mcp.tool()
+    def ask_industry_situation(question: str, chain_no: int | None = None, board: str | None = None,
+                               enterprise: str | None = None, from_date: str | None = None,
+                               to_date: str | None = None) -> str:
+        """用自然语言问 AI 产业态势；回答带动态引用、工具轨迹与 Token 成本。"""
+        scope = dict(chain=chain_no, board=board, enterprise=enterprise, **{'from': from_date, 'to': to_date})
+        con = auth.connect(DB_PATH)
+        try:
+            return _j(ASK.ask(con, Gateway(con), question, {k: v for k, v in scope.items() if v not in (None, '')}))
+        finally:
+            con.close()
+
+    @mcp.tool()
+    def get_semantic_context(chain_no: int | None = None, node: str | None = None,
+                             enterprise: str | None = None, q: str | None = None) -> str:
+        """监测语义层：术语/别名、指标口径、链节点与企业上下文。"""
+        con = auth.connect(DB_PATH)
+        try:
+            return _j(SEM.context(con, chain=chain_no, node=node, enterprise=enterprise, q=q))
+        finally:
+            con.close()
+
+    @mcp.tool()
+    def get_industry_asset(id: str) -> str:
+        """按资产 ID 取情境资产（动态/链/事件/简报）。"""
+        con = auth.connect(DB_PATH)
+        try:
+            return _j(ASSETS.asset(con, id))
+        finally:
+            con.close()
 
 
 def create_server(host='127.0.0.1', port=8790):

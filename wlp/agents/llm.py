@@ -161,7 +161,7 @@ class Client:
             r = self._send(body)
             ch = (r.get('choices') or [{}])[0]
         msg = ch.get('message') or {}
-        out = dict(content=msg.get('content') or '', model=r.get('model') or self.cfg['model'])
+        out = dict(content=msg.get('content') or '', model=r.get('model') or self.cfg['model'], usage=r.get('usage') or {})
         if not out['content']:
             self._log(key, purpose, int((time.time() - t0) * 1000), False, r.get('usage'), body, dict(out, finish_reason=ch.get('finish_reason')))
             raise LLMError(f"模型未返回答案（finish_reason={ch.get('finish_reason')}）")

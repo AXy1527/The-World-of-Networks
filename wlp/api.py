@@ -427,7 +427,7 @@ class App:
         P = self.p
         if path.startswith('/api/monitor/') or path.startswith('/api/oag/v1/'):
             from wlp.agents.monitor import api as MA
-            if path.startswith('/api/oag/v1/') and method != 'GET':
+            if path.startswith('/api/oag/v1/') and method != 'GET' and not (method == 'POST' and path == '/api/oag/v1/ask'):
                 raise KeyError(path)
             return MA.handle(self, method, path, q, body, headers=headers, basic_ok=basic_ok)
         if method == 'GET':
@@ -544,7 +544,8 @@ def serve(host='127.0.0.1', port=8780, db=None):
 
         def _send(self, code, body: bytes, ctype='application/json; charset=utf-8'):
             # OAG 只读接口走 Bearer（在 monitor.api 内校验），不在这里要求 Basic。
-            oag = urlparse(self.path).path.startswith('/api/oag/v1/') and self.command == 'GET'
+            oag_path = urlparse(self.path).path
+            oag = oag_path.startswith('/api/oag/v1/') and (self.command == 'GET' or (self.command == 'POST' and oag_path == '/api/oag/v1/ask'))
             if auth_header and not oag and not secrets.compare_digest(self.headers.get('Authorization', ''), auth_header):
                 self.send_response(401)
                 self.send_header('WWW-Authenticate', 'Basic realm="OntoFlow"')

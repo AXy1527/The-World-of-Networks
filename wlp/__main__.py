@@ -51,6 +51,16 @@ def main():
     p.add_argument('--db', default=None); p.add_argument('--no-llm', action='store_true')
     p = msub.add_parser('classify')
     p.add_argument('--db', default=None); p.add_argument('--limit', type=int, default=500); p.add_argument('--batch-size', type=int, default=15); p.add_argument('--shard', type=int, default=0); p.add_argument('--shards', type=int, default=1)
+    p = msub.add_parser('semantic')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('assets')
+    p.add_argument('--db', default=None); p.add_argument('--no-embed', action='store_true')
+    p = msub.add_parser('bootstrap')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('ask')
+    p.add_argument('question'); p.add_argument('--db', default=None); p.add_argument('--chain', type=int, default=None)
+    p.add_argument('--board', default=None); p.add_argument('--from', dest='from_date', default=None); p.add_argument('--to', dest='to_date', default=None)
+    p.add_argument('--no-llm', action='store_true')
 
     a = ap.parse_args()
     if a.cmd == 'monitor':
@@ -66,9 +76,12 @@ def main():
                             ensure_ascii=False, indent=1))
         elif a.mcmd == 'seed':
             from wlp.hub.store import connect
-            from wlp.agents.monitor import seed
+            from wlp.agents.monitor import seed, semantic, assets
             con = connect(db)
-            print(json.dumps(seed.import_all(con), ensure_ascii=False, indent=1))
+            r = seed.import_all(con)
+            r['semantic'] = semantic.build(con)
+            r['assets'] = assets.build(con)
+            print(json.dumps(r, ensure_ascii=False, indent=1))
         elif a.mcmd == 'plan':
             from wlp.hub.store import connect
             from wlp.agents.monitor import collect, taxonomy
@@ -129,6 +142,30 @@ def main():
                 print(json.dumps(auth.list_keys(con), ensure_ascii=False, indent=1))
             else:
                 print(json.dumps(dict(revoked=auth.revoke(con, a.value or '')), ensure_ascii=False))
+        elif a.mcmd == 'semantic':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import semantic
+            print(json.dumps(semantic.build(connect(db)), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'assets':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import assets
+            print(json.dumps(assets.build(connect(db), embed=not a.no_embed), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'bootstrap':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import semantic, assets
+            con = connect(db)
+            sem = semantic.build(con)
+            ast = assets.build(con)
+            print(json.dumps(dict(semantic=sem, assets=ast), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'ask':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import ask as askmod
+            from wlp.agents.monitor.gateway import Gateway
+            con = connect(db)
+            scope = dict(chain=a.chain, board=a.board, **{'from': a.from_date, 'to': a.to_date})
+            print(json.dumps(askmod.ask(con, None if a.no_llm else Gateway(con), a.question,
+                                        {k: v for k, v in scope.items() if v not in (None, '')}),
+                             ensure_ascii=False, indent=1))
         elif a.mcmd == 'classify':
             from wlp.hub.store import connect
             from wlp.agents.monitor import enrich
@@ -174,9 +211,10 @@ def main():
         out = P.run_corpus()
         # 监测动态库为空时导入老师报告种子（幂等），clone 后监测页面有内容；之后由 monitor collect / loop 实时采集
         if not P.con.execute('SELECT 1 FROM monitor_item LIMIT 1').fetchone():
-            from wlp.agents.monitor import seed
+            from wlp.agents.monitor import seed, semantic, assets
             r = seed.import_all(P.con)
             out['monitor_seed'] = {k: r[k] for k in r if k != 'crosswalk'}
+            out['monitor_bootstrap'] = dict(semantic=semantic.build(P.con), assets=assets.build(P.con))
         print(json.dumps(out, ensure_ascii=False, indent=1))
     elif a.cmd == 'reset':
         from wlp.platform import Platform
