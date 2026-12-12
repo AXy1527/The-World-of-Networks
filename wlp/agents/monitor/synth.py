@@ -115,6 +115,10 @@ def _validate_charts(raw, mapping: dict, sources: dict) -> tuple[list, list]:
 
 
 def synthesize_causal(con, llm, days: int | None = None, max_chains: int | None = None) -> dict:
+    if llm is not None and hasattr(llm, 'cfg'):
+        from .gateway import Gateway
+        if not isinstance(llm, Gateway):
+            llm = Gateway(con, llm)
     cfg = config().get('synthesis') or {}
     days = int(days or (config().get('windows') or {}).get('causal_window_days') or 14)
     max_chains = int(max_chains or cfg.get('causal_per_day') or 3)
@@ -278,6 +282,10 @@ def brief_for_scope(con, llm, scope_type: str, scope_id: str, days: int = 7) -> 
 
 
 def daily_briefs(con, llm=None) -> dict:
+    if llm is not None and hasattr(llm, 'cfg'):
+        from .gateway import Gateway
+        if not isinstance(llm, Gateway):
+            llm = Gateway(con, llm)
     cfg = config().get('synthesis') or {}
     until = date.today().isoformat()
     since = (date.today() - timedelta(days=int((config().get('windows') or {}).get('daily_lookback_days') or 2))).isoformat()

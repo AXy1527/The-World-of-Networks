@@ -31,7 +31,8 @@ class Gateway:
         c.cfg = dict(c.cfg, model=model)
         return c
 
-    def chat(self, purpose: str, messages: list, tier: str = 'fast', json_mode=False, max_tokens=None):
+    def chat(self, purpose: str, messages: list, tier: str | None = None, json_mode=False, max_tokens=None):
+        tier = tier or ('deep' if purpose in ('monitor_ask.v1', 'monitor_brief.v1', 'monitor_causal.v1') else 'fast')
         c = self._client(tier)
         r = c.chat(purpose, messages, json_mode=json_mode, max_tokens=max_tokens)
         u = r.get('usage') or {}

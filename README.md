@@ -85,6 +85,9 @@
 - 查询预算默认 300 次/天；链/赛道/宏观固定，L3、链节点、企业、英文按轮转。
 - 动态挂到链 / 链节点 / 产业节点 / 企业；8 类、影响力 1-10、摘要、产业影响、对浙江影响。
 - 研究员通过 **OAG API**（`/api/oag/v1/*`，Bearer Key）和 **MCP** 只读访问动态库，不再访问外部搜索。
+- 新增 **语义层 + 情境资产层**：链/节点/企业/指标口径、动态/链/事件/简报资产、轻量向量检索。
+- 新增 **研究助手（Ask）**：自然语言问态势，回答带动态引用、工具轨迹和 Token 成本。
+- 新增 **订阅预警** 和 **平台成效** 看板；链/事件详情可直接生成专题简报。
 - 监测库与推演事件库分层：动态不会自动进入 `onto_event`。
 
 ```bash
@@ -92,6 +95,8 @@ python -m wlp monitor init      # 建监测表、FTS、WAL
 python -m wlp monitor seed      # 导入老师报告种子
 python -m wlp monitor collect --mode daily --budget 300
 python -m wlp monitor synth     # 因果链 + 日报
+python -m wlp monitor bootstrap # 语义层 + 情境资产 + 向量
+python -m wlp monitor ask "最近昇腾在先进封装上有什么变化？" --board 大算力
 python -m wlp monitor status
 ```
 
