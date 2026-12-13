@@ -88,6 +88,7 @@
 - 新增 **语义层 + 情境资产层**：链/节点/企业/指标口径、动态/链/事件/简报资产、轻量向量检索。
 - 新增 **研究助手（Ask）**：自然语言问态势，回答带动态引用、工具轨迹和 Token 成本。
 - 新增 **订阅预警** 和 **平台成效** 看板；链/事件详情可直接生成专题简报。
+- 新增 **态势认知层**：覆盖盲区、证据争议、因果假设账本、本体演化（术语/实体/关系/节点/趋势）、路线图项目—资讯对齐。
 - 监测库与推演事件库分层：动态不会自动进入 `onto_event`。
 
 ```bash
@@ -96,6 +97,7 @@ python -m wlp monitor seed      # 导入老师报告种子
 python -m wlp monitor collect --mode daily --budget 300
 python -m wlp monitor synth     # 因果链 + 日报
 python -m wlp monitor bootstrap # 语义层 + 情境资产 + 向量
+python -m wlp monitor cognition # 覆盖 / 证据 / 本体候选 / 全谱提案 / 路线图对齐
 python -m wlp monitor ask "最近昇腾在先进封装上有什么变化？" --board 大算力
 python -m wlp monitor status
 ```
@@ -126,7 +128,7 @@ python -m wlp serve      # http://127.0.0.1:8780/
 `python -m wlp reset` 可随时恢复演示初始状态（清掉接入的事件、保存的方案、治理决定与结论，重新按时间窗纳入 34 条本体事件）；世界数据与对照不变。端到端测试每次运行前会自动调用它。
 
 改了算法以后，跑这两项测试：
-- `tests/test_platform.py`：单元测试和等价性测试，共 34 项（大模型部分用假模型测试）；`tests/test_monitor.py`：监测模块 17 项（stub 搜索与模型）。都不发网络请求。
+- `tests/test_platform.py`：单元测试和等价性测试，共 34 项（大模型部分用假模型测试）；`tests/test_monitor.py`：监测与态势认知 29 项（stub 搜索与模型）。都不发网络请求。
 - `tests/e2e.cjs`：浏览器端到端测试，共 38 项，需要先启动服务。
 
 ## 结构

@@ -9,7 +9,7 @@ from urllib.parse import unquote
 
 from wlp.util import DB_PATH
 from . import auth, config, crosswalk
-from . import ask as ASK, assets as ASSETS, coverage as COV, evidence as EV, evolution as ONTO, hypothesis as HYP, semantic as SEM, subscriptions as SUB
+from . import ask as ASK, assets as ASSETS, alignment as ALIGN, coverage as COV, evidence as EV, evolution as ONTO, hypothesis as HYP, ontology_evolution as ONTO2, semantic as SEM, subscriptions as SUB
 from .auth import AuthError, RateLimited
 from .gateway import Gateway
 from .query import MonitorReader
@@ -127,8 +127,11 @@ def _oag(app, method, path, q, body, headers, basic_ok):
             if path == '/api/oag/v1/hypotheses':
                 return _envelope(dict(rows=HYP.list_all(con, limit=int(_q1(q, 'limit', 50)))))
             if path == '/api/oag/v1/ontology/candidates':
-                return _envelope(dict(rows=ONTO.list_all(con, status=_q1(q, 'status', 'candidate'),
-                                                         limit=int(_q1(q, 'limit', 100)))))
+                return _envelope(dict(rows=_ontology_rows(con, status=_q1(q, 'status', 'candidate'),
+                                                          kind=_q1(q, 'kind'), limit=int(_q1(q, 'limit', 100)))))
+            if path == '/api/oag/v1/alignment':
+                return _envelope(dict(rows=ALIGN.list_all(con, status=_q1(q, 'status'), chain=_q1(q, 'chain'),
+                                                          limit=int(_q1(q, 'limit', 200))), summary=ALIGN.summary(con)))
             raise KeyError(path)
         finally:
             if r is not None:
@@ -151,6 +154,35 @@ def _oag(app, method, path, q, body, headers, basic_ok):
         except Exception:
             pass
         con.close()
+
+
+def _ontology_rows(con, status='candidate', kind=None, limit=100):
+    rows = []
+    if not kind or kind == 'term':
+        for x in ONTO.list_all(con, status=status, limit=limit):
+            rows.append(dict(x, term=x.get('term') or '', proposal_kind='term'))
+    if kind != 'term':
+        proposals = ONTO2.list_all(con, kind=kind, status=status, limit=limit)
+        ids = [e for x in proposals for e in (x.get('evidence') or [])[:6] if isinstance(e, str)]
+        titles = {}
+        if ids:
+            marks = ','.join('?' * len(ids))
+            for r in con.execute(f'SELECT id,title FROM monitor_item WHERE id IN ({marks})', ids):
+                titles[r['id']] = r['title']
+        for x in proposals:
+            payload = x.get('payload') or {}
+            ev = x.get('evidence') or []
+            rows.append(dict(id=x['id'], term=x.get('title') or x.get('subject') or '',
+                             kind=x.get('kind'), proposal_kind=x.get('kind'),
+                             score=x.get('score') or 0,
+                             evidence_count=len(ev),
+                             examples=[titles.get(e, e) if isinstance(e, str) else (e.get('title') or e.get('id'))
+                                       for e in ev[:3]],
+                             suggested_parent=payload.get('suggested_node_name') or '',
+                             suggested_target=payload.get('suggested_node') or '',
+                             status=x.get('status'), note=x.get('note') or '', payload=payload))
+    rows.sort(key=lambda x: -(x.get('score') or 0))
+    return rows[:int(limit)]
 
 
 def _openapi() -> dict:
@@ -176,14 +208,16 @@ def _openapi() -> dict:
                     'GET /api/oag/v1/coverage?kind=&status=',
                     'GET /api/oag/v1/evidence/conflicts',
                     'GET /api/oag/v1/hypotheses',
-                    'GET /api/oag/v1/ontology/candidates',
+                    'GET /api/oag/v1/ontology/candidates?kind=&status=',
+                    'GET /api/oag/v1/alignment?status=&chain=',
                 ],
                 mcp_tools=['search_industry_dynamics', 'get_industry_dynamic', 'list_industry_chains',
                            'get_industry_chain_dynamics', 'get_industry_chain_daily', 'list_causal_chains',
                            'get_causal_chain', 'list_industry_briefs', 'get_industry_brief',
                            'get_monitor_stats', 'get_platform_chain', 'get_platform_node',
                            'ask_industry_situation', 'get_semantic_context', 'get_industry_asset',
-                           'get_situation_coverage', 'list_causal_hypotheses', 'list_ontology_candidates'])
+                           'get_situation_coverage', 'list_causal_hypotheses', 'list_ontology_candidates',
+                           'list_route_alignment'])
 
 
 def _monitor(app, method, path, q, body):
@@ -293,8 +327,17 @@ def _monitor(app, method, path, q, body):
             if path == '/api/monitor/ontology/candidates':
                 con = _write_con(app)
                 try:
-                    rows = ONTO.list_all(con, status=_q1(q, 'status', 'candidate'), limit=int(_q1(q, 'limit', 100)))
+                    rows = _ontology_rows(con, status=_q1(q, 'status', 'candidate'),
+                                          kind=_q1(q, 'kind'), limit=int(_q1(q, 'limit', 100)))
                     return dict(rows=rows, count=len(rows))
+                finally:
+                    con.close()
+            if path == '/api/monitor/alignment':
+                con = _write_con(app)
+                try:
+                    rows = ALIGN.list_all(con, status=_q1(q, 'status'), chain=_q1(q, 'chain'),
+                                          limit=int(_q1(q, 'limit', 200)))
+                    return dict(rows=rows, count=len(rows), summary=ALIGN.summary(con))
                 finally:
                     con.close()
             if path == '/api/monitor/subscriptions':
@@ -433,14 +476,23 @@ def _monitor(app, method, path, q, body):
             if path == '/api/monitor/ontology/candidates/build':
                 con = _write_con(app)
                 try:
-                    return ONTO.build(con)
+                    return dict(terms=ONTO.build(con), proposals=ONTO2.build(con))
+                finally:
+                    con.close()
+            if path == '/api/monitor/alignment/rebuild':
+                con = _write_con(app)
+                try:
+                    return ALIGN.build(con)
                 finally:
                     con.close()
             if (m := re.fullmatch(r'/api/monitor/ontology/candidates/([^/]+)/decide', path)):
                 con = _write_con(app)
                 try:
                     b = body or {}
-                    return ONTO.decide(con, m.group(1), str(b.get('status') or 'accepted'), str(b.get('note') or ''))
+                    pid = m.group(1)
+                    if pid.startswith('OT-'):
+                        return ONTO.decide(con, pid, str(b.get('status') or 'accepted'), str(b.get('note') or ''))
+                    return ONTO2.decide(con, pid, str(b.get('status') or 'accepted'), str(b.get('note') or ''))
                 finally:
                     con.close()
         raise KeyError(path)

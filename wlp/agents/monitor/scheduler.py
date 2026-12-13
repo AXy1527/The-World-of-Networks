@@ -62,13 +62,15 @@ def trigger(mode: str = 'daily', budget: int | None = None, kind: str = 'collect
             from wlp.agents.llm import Client
             llm = Client(con)
             if kind == 'collect':
-                from . import collect, semantic, assets, subscriptions, coverage, evidence, evolution, hypothesis
+                from . import collect, semantic, assets, subscriptions, coverage, evidence, evolution, hypothesis, ontology_evolution, alignment
                 collect.run(mode=mode, budget=budget, trigger=trigger_name, llm=llm)
                 semantic.build(con)
                 assets.build(con)
                 coverage.build(con)
                 evidence.build(con)
                 evolution.build(con)
+                ontology_evolution.build(con)
+                alignment.build(con)
                 hypothesis.check(con, llm)
                 subscriptions.check(con)
             elif kind == 'synth':
@@ -124,12 +126,14 @@ def loop():   # pragma: no cover —— 由 compose 的 world-monitor 调用
             llm = Client(con)
             if last_collect < _last_slot(now, str(sched.get('collect_at') or '06:10')).timestamp():
                 collect.run(mode='daily', trigger='schedule', llm=llm)
-                from . import semantic, assets, subscriptions, coverage, evidence, evolution, hypothesis
+                from . import semantic, assets, subscriptions, coverage, evidence, evolution, hypothesis, ontology_evolution, alignment
                 semantic.build(con)
                 assets.build(con)
                 coverage.build(con)
                 evidence.build(con)
                 evolution.build(con)
+                ontology_evolution.build(con)
+                alignment.build(con)
                 hypothesis.check(con, llm)
                 subscriptions.check(con)
                 last_collect = time.time()

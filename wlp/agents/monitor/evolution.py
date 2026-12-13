@@ -75,9 +75,14 @@ def build(con, days=60, limit=50) -> dict:
         typ, tid = (None, None) if kind == 'technology' else _suggest(con, term)
         score = round(n + len(sources[term]) * 0.5, 2)
         cid = 'OT-' + hashlib.sha256(term.encode()).hexdigest()[:10]
-        con.execute('''INSERT OR REPLACE INTO monitor_ontology_candidate(id,term,kind,score,evidence_count,examples_json,
+        con.execute('''INSERT INTO monitor_ontology_candidate(id,term,kind,score,evidence_count,examples_json,
                          suggested_parent,suggested_target,status,note,created_at,reviewed_at)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)''',
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                       ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, score=excluded.score,
+                         evidence_count=excluded.evidence_count, examples_json=excluded.examples_json,
+                         suggested_parent=excluded.suggested_parent, suggested_target=excluded.suggested_target,
+                         note=excluded.note, created_at=excluded.created_at
+                       WHERE monitor_ontology_candidate.status='candidate' ''',
                     (cid, term[:80], kind, score, n, json.dumps(examples[term], ensure_ascii=False),
                      typ or '', tid or '', 'candidate', f'{len(sources[term])} 个来源', _now(), None))
         made += 1

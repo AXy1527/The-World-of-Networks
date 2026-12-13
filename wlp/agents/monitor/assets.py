@@ -248,5 +248,8 @@ def impact(con) -> dict:
             hypotheses=q('SELECT COUNT(*) c FROM monitor_hypothesis'),
             active_hypotheses=q("SELECT COUNT(*) c FROM monitor_hypothesis WHERE status='active'"),
             ontology_candidates=q("SELECT COUNT(*) c FROM monitor_ontology_candidate WHERE status='candidate'"),
+            ontology_proposals=q("SELECT COUNT(*) c FROM monitor_ontology_proposal WHERE status='candidate'"),
+            alignment_active=q("SELECT COUNT(*) c FROM monitor_project_alignment WHERE status='active'"),
+            alignment_no_news=q("SELECT COUNT(*) c FROM monitor_project_alignment WHERE status='no_news'"),
         ),
     )

@@ -826,7 +826,7 @@
 
   async function monCognition(chains) {
     const M = S.mon;
-    const tabs = [['coverage', '覆盖盲区'], ['evidence', '证据争议'], ['hypotheses', '假设账本'], ['ontology', '本体演化']];
+    const tabs = [['coverage', '覆盖盲区'], ['evidence', '证据争议'], ['hypotheses', '假设账本'], ['ontology', '本体演化'], ['alignment', '路线图对齐']];
     const bar = `<div class="mon-tabs" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button class="${M.cog === k ? 'on' : ''}" data-mon-cog="${k}">${l}</button>`).join('')}</div>`;
     let body = '';
     if (M.cog === 'coverage') {
@@ -851,10 +851,23 @@
         ${(h.counter_evidence || []).length ? `<div class="muted xs">反证观察：${h.counter_evidence.map(esc).join('；')}</div>` : ''}
         <div class="row" style="margin-top:8px"><button class="btn sm" data-mon-hyp-check="${esc(h.id)}">检查此假设</button></div></div>`).join('');
       body = `<div class="row" style="margin-bottom:12px"><span class="muted sm">假设来自因果链，带预测与反证；每日检查，置信度会变化，不是一次性结论。</span><span class="sp"></span><button class="btn sm" data-mon-hyp-build="1">从因果链生成假设</button><button class="btn sm" data-mon-hyp-check="1">检查全部</button></div>${cards || '<div class="card empty">还没有假设。先合成因果链，再生成假设。</div>'}`;
-    } else {
+    } else if (M.cog === 'ontology') {
       const d = await api('/monitor/ontology/candidates?limit=100');
-      body = `<div class="row" style="margin-bottom:12px"><span class="muted sm">从监测语料发现本体外术语；接受后只进入语义层，不直接改平台核心本体。</span><span class="sp"></span><button class="btn sm" data-mon-onto-build="1">发现新术语</button></div>
-        <div class="card"><table><thead><tr><th>候选术语</th><th>类型</th><th class="num">证据</th><th class="num">分</th><th>建议挂接</th><th>示例</th><th></th></tr></thead>${(d.rows || []).map((x) => `<tr><td><b>${esc(x.term)}</b></td><td class="sm">${esc(x.kind)}</td><td class="num tn">${x.evidence_count}</td><td class="num tn">${x.score}</td><td class="sm">${esc(x.suggested_parent || '—')} ${esc(x.suggested_target || '')}</td><td class="muted xs">${(x.examples || []).map(esc).join(' / ')}</td><td style="white-space:nowrap"><button class="btn sm" data-mon-onto-decide="${esc(x.id)}|accepted">接受</button><button class="btn sm" data-mon-onto-decide="${esc(x.id)}|rejected">驳回</button></td></tr>`).join('') || '<tr><td class="empty">还没有候选</td></tr>'}</table></div>`;
+      const sub = (x) => {
+        const p = x.payload || {};
+        if (x.proposal_kind === 'relation' && p.quote) return p.quote;
+        if (x.kind === 'trend') return `主：${(p.main || []).join('、') || '—'}；新兴：${(p.emerging || []).join('、') || '—'}${(p.watch || []).length ? '；退潮：' + p.watch.join('、') : ''}`;
+        return p.definition || '';
+      };
+      body = `<div class="row" style="margin-bottom:12px"><span class="muted sm">术语/实体/关系/链节点/技术趋势候选；接受后进入语义层或提案记录，不直接改核心本体。</span><span class="sp"></span><button class="btn sm" data-mon-onto-build="1">发现新候选</button></div>
+        <div class="card"><table><thead><tr><th>候选</th><th>类型</th><th class="num">证据</th><th class="num">分</th><th>建议挂接</th><th>示例</th><th></th></tr></thead>${(d.rows || []).map((x) => `<tr><td><b>${esc(x.term)}</b>${sub(x) ? `<div class="muted xs">${esc(sub(x)).slice(0, 120)}</div>` : ''}</td><td class="sm">${esc(x.kind)}</td><td class="num tn">${x.evidence_count}</td><td class="num tn">${x.score}</td><td class="sm">${esc(x.suggested_parent || (x.payload && x.payload.chain_name) || '—')} ${esc(x.suggested_target || '')}</td><td class="muted xs">${(x.examples || []).map(esc).join(' / ')}</td><td style="white-space:nowrap"><button class="btn sm" data-mon-onto-decide="${esc(x.id)}|accepted">接受</button><button class="btn sm" data-mon-onto-decide="${esc(x.id)}|rejected">驳回</button></td></tr>`).join('') || '<tr><td class="empty">还没有候选</td></tr>'}</table></div>`;
+    } else {
+      const d = await api('/monitor/alignment?limit=200');
+      const sum = d.summary || {};
+      const counts = {}; (sum.rows || []).forEach((x) => { counts[x.status] = x.n; });
+      body = `<div class="grid g4">${kpi('var(--plan)', '活跃项目', n0(counts.active || 0), '近 90 天有 3 条或高影响动态')}${kpi('var(--warn)', '安静项目', n0(counts.quiet || 0), '有动态但不多')}
+        ${kpi('var(--neg)', '零资讯项目', n0(counts.no_news || 0), '路线图中有、资讯中没有')}${kpi('var(--accent)', '项目总数', n0(sum.total || (d.rows || []).length), '下表按资讯数排序')}</div>
+        <div class="card" style="margin-top:14px"><h3>项目-资讯对齐<small>路线图 1,006 个项目 vs 平台动态</small><span class="r"><button class="btn sm" data-mon-align-rebuild="1">重建对齐</button></span></h3><div class="scroll" style="max-height:560px"><table><thead><tr><th>项目</th><th>链 / 城市</th><th class="num">动态</th><th class="num">高影响</th><th>状态</th><th>最近</th></tr></thead>${(d.rows || []).map((x) => `<tr><td><b>${esc(x.name)}</b><div class="muted xs">${esc(x.project_id)}</div></td><td class="sm">${esc(x.chain || '')} · ${esc(x.city || '')}</td><td class="num tn">${x.items}</td><td class="num tn">${x.high_impact}</td><td>${x.status === 'active' ? '<span class="pill ok">活跃</span>' : x.status === 'quiet' ? '<span class="pill warn">安静</span>' : '<span class="pill neg">零资讯</span>'}</td><td class="muted xs">${esc(x.last_seen || '—')}</td></tr>`).join('') || '<tr><td class="empty">还没有对齐数据</td></tr>'}</table></div></div>`;
     }
     return bar + body;
   }
@@ -1050,7 +1063,8 @@
       if (d.monEvRebuild) { toast('正在重建证据簇…'); t.disabled = true; const r = await api('/monitor/evidence/rebuild', {}); toast(`证据重建：${r.clusters} 簇 / ${r.conflicts} 争议`); return render(); }
       if (d.monHypBuild) { toast('正在从因果链生成假设…'); t.disabled = true; const r = await api('/monitor/hypotheses/build', {}); toast(`生成 ${r.hypotheses} 条假设`); return render(); }
       if (d.monHypCheck) { toast('正在检查假设…'); t.disabled = true; const id = d.monHypCheck === '1' ? null : d.monHypCheck; const r = await api('/monitor/hypotheses/check', { id }); toast(`检查 ${r.checked} 条假设`); return render(); }
-      if (d.monOntoBuild) { toast('正在发现新术语…'); t.disabled = true; const r = await api('/monitor/ontology/candidates/build', {}); toast(`发现 ${r.candidates} 个候选`); return render(); }
+      if (d.monOntoBuild) { toast('正在发现新候选…'); t.disabled = true; const r = await api('/monitor/ontology/candidates/build', {}); const p = r.proposals || {}; const n = (r.terms && r.terms.candidates || 0) + ['entities', 'relations', 'nodes', 'trends'].reduce((a, k) => a + (p[k] || 0), 0); toast(`发现 ${n} 个候选`); return render(); }
+      if (d.monAlignRebuild) { toast('正在对齐路线图…'); t.disabled = true; const r = await api('/monitor/alignment/rebuild', {}); toast(`对齐完成：${r.projects} 个项目`); return render(); }
       if (d.monOntoDecide) {
         const [id, status] = d.monOntoDecide.split('|');
         await api('/monitor/ontology/candidates/' + encodeURIComponent(id) + '/decide', { status });

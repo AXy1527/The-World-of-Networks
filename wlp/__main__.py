@@ -71,6 +71,10 @@ def main():
     p.add_argument('--db', default=None); p.add_argument('--build', action='store_true'); p.add_argument('--check', action='store_true'); p.add_argument('--no-llm', action='store_true')
     p = msub.add_parser('cognition')
     p.add_argument('--db', default=None); p.add_argument('--no-llm', action='store_true')
+    p = msub.add_parser('evolution')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('alignment')
+    p.add_argument('--db', default=None)
 
     a = ap.parse_args()
     if a.cmd == 'monitor':
@@ -201,12 +205,22 @@ def main():
             print(json.dumps(out, ensure_ascii=False, indent=1))
         elif a.mcmd == 'cognition':
             from wlp.hub.store import connect
-            from wlp.agents.monitor import coverage, evidence, evolution, hypothesis
+            from wlp.agents.monitor import coverage, evidence, evolution, hypothesis, ontology_evolution, alignment
             from wlp.agents.monitor.gateway import Gateway
             con = connect(db); llm = None if a.no_llm else Gateway(con)
             out = dict(coverage=coverage.build(con), evidence=evidence.build(con), ontology=evolution.build(con),
+                       ontology_proposals=ontology_evolution.build(con), alignment=alignment.build(con),
                        hypotheses=hypothesis.build(con, llm), checks=hypothesis.check(con, llm))
             print(json.dumps(out, ensure_ascii=False, indent=1))
+        elif a.mcmd == 'evolution':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import evolution, ontology_evolution
+            con = connect(db)
+            print(json.dumps(dict(terms=evolution.build(con), proposals=ontology_evolution.build(con)), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'alignment':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import alignment
+            print(json.dumps(alignment.build(connect(db)), ensure_ascii=False, indent=1))
         elif a.mcmd == 'classify':
             from wlp.hub.store import connect
             from wlp.agents.monitor import enrich

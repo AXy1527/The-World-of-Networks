@@ -9,10 +9,7 @@ __pycache__
 .env.*
 config/llm.env
 config/monitor.env
-data/world.db
-data/world.db-*
-data/world.db.bak-*
 oag_key_*.txt
 *.bak-*
-data/orchestration.db
-data/orchestration.db-*
+# 运行库与备份走 bind mount（./data:/app/data），不打进镜像
+data/

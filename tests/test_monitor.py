@@ -376,6 +376,90 @@ def test_evolution():
         assert CON.execute('SELECT 1 FROM monitor_semantic_term WHERE term=?', (rows[0]['term'],)).fetchone()
 
 
+def _put_test_item(iid, title, summary, domain, day):
+    CON.execute("""INSERT OR REPLACE INTO monitor_item(id,title,url,source,source_domain,published_at,
+                     published_date,excerpt,content,origin,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,'web',?)""",
+                (iid, title, 'https://t.example/' + iid, domain, domain, day + 'T00:00:00', day,
+                 summary, summary, day))
+    return dict(id=iid, title=title, summary=summary, excerpt=summary, content=summary,
+                published_date=day, source_domain=domain, impact=5)
+
+
+@case('本体演化全谱：实体 / 关系 / 节点 / 趋势')
+def test_ontology_proposals():
+    from datetime import date
+    from wlp.agents.monitor import ontology_evolution as oe
+    day = date.today().isoformat()
+    node = CON.execute("SELECT key,short,name FROM chain_node WHERE key='C001-N00'").fetchone()
+    node_name = node['short'] or node['name']
+    items = []
+    for i in range(5):
+        extra = '。新芯智造科技有限公司与云岭电子达成合作' if i < 2 else ''
+        items.append(_put_test_item(f'T-OE{i}', f'{node_name} 光子芯片产业化加速 第{i}期{extra}',
+                                    f'光子芯片进入新阶段{extra}', f'oe{i}.example.com', day))
+        CON.execute("""INSERT OR REPLACE INTO monitor_link(item_id,target_type,target_id,score,method,rank_no,
+                         evidence_json,model,version) VALUES(?,?,?,?,?,?,?,?,?)""",
+                    (items[-1]['id'], 'chain_node', node['key'], 1.0, 'test', 0, '[]', 'test', 'test'))
+    CON.commit()
+    assert oe.build_entities(CON, items) >= 1
+    ent = CON.execute("SELECT * FROM monitor_ontology_proposal WHERE kind='entity' AND subject LIKE '新芯智造%'").fetchone()
+    assert ent, 'entity proposal missing'
+    assert oe.build_relations(CON, items) >= 1
+    rel = CON.execute("SELECT * FROM monitor_ontology_proposal WHERE kind='relation' AND subject LIKE '新芯智造%'").fetchone()
+    assert rel, 'relation proposal missing'
+    assert oe.build_nodes(CON, items) >= 1
+    nod = CON.execute("SELECT * FROM monitor_ontology_proposal WHERE kind='node' AND subject='光子芯片'").fetchone()
+    assert nod, 'node proposal missing'
+    assert oe.build_trends(CON, items) >= 1
+    tr = CON.execute("SELECT * FROM monitor_ontology_proposal WHERE kind='trend' AND subject=?", (node['key'],)).fetchone()
+    assert tr, 'trend proposal missing'
+    payload = json.loads(tr['payload_json'])
+    assert payload['node_key'] == node['key'] and payload['main'], payload
+    d = oe.decide(CON, ent['id'], 'accepted')
+    assert d['status'] == 'accepted'
+    assert CON.execute('SELECT 1 FROM monitor_semantic_term WHERE term=?', (ent['subject'],)).fetchone()
+    assert oe.list_all(CON, kind='entity', status='accepted')
+    r = oe.build(CON)
+    assert {'items', 'entities', 'relations', 'nodes', 'trends'} <= set(r), r
+
+
+@case('路线图-资讯对齐')
+def test_alignment():
+    from datetime import date
+    from wlp.agents.monitor import alignment
+    day = date.today().isoformat()
+    CON.execute("""INSERT OR REPLACE INTO project(id,name,chain,city)
+                   VALUES('P-TEST-1','量子光互连芯片研发及产业化项目','晶圆制造产业链','杭州')""")
+    CON.execute("""INSERT OR REPLACE INTO project(id,name,chain,city)
+                   VALUES('P-TEST-2','深海光通信模块测试验证项目','晶圆制造产业链','宁波')""")
+    for i in range(3):
+        iid = f'T-AL{i}'
+        _put_test_item(iid, '量子光互连芯片研发及产业化项目取得进展', '项目进入新阶段', 'al.example.com', day)
+        CON.execute("""INSERT OR REPLACE INTO monitor_classification(item_id,version,impact,method)
+                       VALUES(?,?,?,?)""", (iid, 'test', 9 if i == 0 else 4, 'test'))
+    CON.commit()
+    r = alignment.build(CON)
+    assert r['projects'] >= 1000, r
+    p1 = CON.execute("SELECT * FROM monitor_project_alignment WHERE project_id='P-TEST-1'").fetchone()
+    assert p1 and p1['status'] == 'active', dict(p1) if p1 else None
+    assert p1['items'] == 3 and p1['high_impact'] == 1 and p1['last_seen'] == day, dict(p1)
+    p2 = CON.execute("SELECT * FROM monitor_project_alignment WHERE project_id='P-TEST-2'").fetchone()
+    assert p2 and p2['status'] == 'no_news', dict(p2) if p2 else None
+    assert alignment.summary(CON)['total'] >= 1000
+    assert any(x['project_id'] == 'P-TEST-1' for x in alignment.list_all(CON, limit=5000))
+
+
+@case('本体演化 / 对齐 API')
+def test_cognition_api():
+    app = App(Platform(TMP))
+    o = app.route('GET', '/api/monitor/ontology/candidates',
+                  {'status': ['accepted'], 'limit': ['200']}, {}, basic_ok=True)
+    assert any(x.get('proposal_kind') == 'entity' for x in o['rows']), o
+    a = app.route('GET', '/api/monitor/alignment', {'limit': ['5']}, {}, basic_ok=True)
+    assert a['count'] >= 1 and a['summary']['total'] >= 1000, a.get('summary')
+
+
 @case('不改平台 identity / world_version')
 def test_no_platform_mutation():
     w1 = store.World(CON).version
@@ -404,7 +488,7 @@ def test_mcp():
     import asyncio
     mcp = mcp_server.create_server()
     tools = asyncio.run(mcp.list_tools())
-    assert len(tools) == 18, [t.name for t in tools]
+    assert len(tools) == 19, [t.name for t in tools]
 
 
 def main():

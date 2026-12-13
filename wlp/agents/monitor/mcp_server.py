@@ -12,7 +12,7 @@ from functools import wraps
 
 from wlp.util import DB_PATH
 from .query import MonitorReader
-from . import ask as ASK, assets as ASSETS, auth, coverage as COV, evolution as ONTO, hypothesis as HYP, semantic as SEM
+from . import ask as ASK, assets as ASSETS, auth, alignment as ALIGN, coverage as COV, evolution as ONTO, hypothesis as HYP, semantic as SEM
 from .gateway import Gateway
 
 
@@ -171,6 +171,15 @@ def register(mcp):
         con = auth.connect(DB_PATH)
         try:
             return _j(dict(rows=ONTO.list_all(con, status=status, limit=limit)))
+        finally:
+            con.close()
+
+    @mcp.tool()
+    def list_route_alignment(status: str | None = None, chain: str | None = None, limit: int = 100) -> str:
+        """路线图/项目与资讯对齐：哪些项目活跃、安静或完全没有资讯。"""
+        con = auth.connect(DB_PATH)
+        try:
+            return _j(dict(rows=ALIGN.list_all(con, status=status, chain=chain, limit=limit), summary=ALIGN.summary(con)))
         finally:
             con.close()
 

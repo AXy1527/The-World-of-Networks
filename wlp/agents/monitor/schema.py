@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS monitor_chain_daily (
 CREATE TABLE IF NOT EXISTS monitor_meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 DDL_V2 = """
 -- ---------------- 语义层：术语、指标口径、版本
@@ -280,6 +280,24 @@ CREATE TABLE IF NOT EXISTS monitor_ontology_candidate (
 CREATE INDEX IF NOT EXISTS ix_monto_status ON monitor_ontology_candidate(status, score);
 """
 
+DDL_V4 = """
+-- ---------------- 本体演化全谱：实体/关系/节点/趋势提案
+CREATE TABLE IF NOT EXISTS monitor_ontology_proposal (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT, subject TEXT,
+  payload_json TEXT, evidence_json TEXT, score REAL, status TEXT,
+  created_at TEXT, reviewed_at TEXT, note TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_mprop_status ON monitor_ontology_proposal(status, kind, score);
+
+-- ---------------- 路线图-资讯对齐
+CREATE TABLE IF NOT EXISTS monitor_project_alignment (
+  project_id TEXT PRIMARY KEY, chain TEXT, name TEXT, city TEXT,
+  items INTEGER DEFAULT 0, high_impact INTEGER DEFAULT 0, last_seen TEXT,
+  status TEXT, updated_at TEXT, detail_json TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_malign_chain ON monitor_project_alignment(chain, status);
+"""
+
 
 def _columns(con: sqlite3.Connection, table: str) -> set[str]:
     return {r[1] for r in con.execute(f'PRAGMA table_info({table})')}
@@ -346,6 +364,8 @@ def ensure(con: sqlite3.Connection) -> str:
             con.executescript(DDL_V2)
         if version < 3:
             con.executescript(DDL_V3)
+        if version < 4:
+            con.executescript(DDL_V4)
         add_column_if_missing(con, 'monitor_item', 'date_estimated', 'INTEGER DEFAULT 0')
         meta_set(con, 'monitor_schema_version', SCHEMA_VERSION)
         con.commit()
@@ -353,6 +373,7 @@ def ensure(con: sqlite3.Connection) -> str:
     con.executescript(DDL)
     con.executescript(DDL_V2)
     con.executescript(DDL_V3)
+    con.executescript(DDL_V4)
     add_column_if_missing(con, 'monitor_item', 'date_estimated', 'INTEGER DEFAULT 0')
     mode = _try_fts(con)
     _triggers(con, mode)
