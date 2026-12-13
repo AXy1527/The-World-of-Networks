@@ -209,6 +209,7 @@ def build_relations(con, items) -> int:
 def build_nodes(con, items) -> int:
     known = {_norm(r['short'] or r['name']) for r in con.execute('SELECT name,short FROM chain_node')}
     firms = _known_enterprises(con)
+    known_cache = {}
     counts = Counter()
     examples = defaultdict(list)
     for x in items:
@@ -219,7 +220,9 @@ def build_nodes(con, items) -> int:
             # 要求词从边界开始，避免把前一个词/动词粘进来
             if start > 0 and re.match(r'[一-鿿]', text[start - 1]):
                 continue
-            if _norm(t) in known or _is_known(t, firms) or not _node_ok(t) or t.endswith('大模型'):
+            if t not in known_cache:
+                known_cache[t] = _is_known(t, firms)
+            if _norm(t) in known or known_cache[t] or not _node_ok(t) or t.endswith('大模型'):
                 continue
             counts[t] += 1
             if len(examples[t]) < 3:
