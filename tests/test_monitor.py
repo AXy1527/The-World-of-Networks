@@ -456,6 +456,8 @@ def test_cognition_api():
     o = app.route('GET', '/api/monitor/ontology/candidates',
                   {'status': ['accepted'], 'limit': ['200']}, {}, basic_ok=True)
     assert any(x.get('proposal_kind') == 'entity' for x in o['rows']), o
+    assert o['summary']['kinds']['entity']['accepted'] >= 1, o['summary']
+    assert o['summary']['total']['all'] >= 1, o['summary']
     a = app.route('GET', '/api/monitor/alignment', {'limit': ['5']}, {}, basic_ok=True)
     assert a['count'] >= 1 and a['summary']['total'] >= 1000, a.get('summary')
 

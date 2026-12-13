@@ -128,7 +128,8 @@ def _oag(app, method, path, q, body, headers, basic_ok):
                 return _envelope(dict(rows=HYP.list_all(con, limit=int(_q1(q, 'limit', 50)))))
             if path == '/api/oag/v1/ontology/candidates':
                 return _envelope(dict(rows=_ontology_rows(con, status=_q1(q, 'status', 'candidate'),
-                                                          kind=_q1(q, 'kind'), limit=int(_q1(q, 'limit', 100)))))
+                                                          kind=_q1(q, 'kind'), limit=int(_q1(q, 'limit', 100))),
+                                      summary=_ontology_summary(con)))
             if path == '/api/oag/v1/alignment':
                 return _envelope(dict(rows=ALIGN.list_all(con, status=_q1(q, 'status'), chain=_q1(q, 'chain'),
                                                           limit=int(_q1(q, 'limit', 200))), summary=ALIGN.summary(con)))
@@ -183,6 +184,23 @@ def _ontology_rows(con, status='candidate', kind=None, limit=100):
                              status=x.get('status'), note=x.get('note') or '', payload=payload))
     rows.sort(key=lambda x: -(x.get('score') or 0))
     return rows[:int(limit)]
+
+
+def _ontology_summary(con):
+    """五类候选按状态的完整计数，供页面 KPI 使用（不受 rows limit 影响）。"""
+    kinds = {}
+    for r in con.execute('SELECT kind,status,COUNT(*) n FROM monitor_ontology_proposal GROUP BY kind,status'):
+        kinds.setdefault(r['kind'], {'candidate': 0, 'accepted': 0, 'rejected': 0})[r['status']] = r['n']
+    terms = {'candidate': 0, 'accepted': 0, 'rejected': 0}
+    for r in con.execute('SELECT status,COUNT(*) n FROM monitor_ontology_candidate GROUP BY status'):
+        if r['status'] in terms:
+            terms[r['status']] = r['n']
+    kinds['term'] = terms
+    for k in ('entity', 'relation', 'node', 'trend'):
+        kinds.setdefault(k, {'candidate': 0, 'accepted': 0, 'rejected': 0})
+    total = {s: sum(v.get(s, 0) for v in kinds.values()) for s in ('candidate', 'accepted', 'rejected')}
+    total['all'] = sum(total.values())
+    return dict(kinds=kinds, total=total)
 
 
 def _openapi() -> dict:
@@ -329,7 +347,7 @@ def _monitor(app, method, path, q, body):
                 try:
                     rows = _ontology_rows(con, status=_q1(q, 'status', 'candidate'),
                                           kind=_q1(q, 'kind'), limit=int(_q1(q, 'limit', 100)))
-                    return dict(rows=rows, count=len(rows))
+                    return dict(rows=rows, count=len(rows), summary=_ontology_summary(con))
                 finally:
                     con.close()
             if path == '/api/monitor/alignment':
