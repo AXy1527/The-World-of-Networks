@@ -12,7 +12,7 @@ from functools import wraps
 
 from wlp.util import DB_PATH
 from .query import MonitorReader
-from . import ask as ASK, assets as ASSETS, auth, semantic as SEM
+from . import ask as ASK, assets as ASSETS, auth, coverage as COV, evolution as ONTO, hypothesis as HYP, semantic as SEM
 from .gateway import Gateway
 
 
@@ -144,6 +144,33 @@ def register(mcp):
         con = auth.connect(DB_PATH)
         try:
             return _j(ASSETS.asset(con, id))
+        finally:
+            con.close()
+
+    @mcp.tool()
+    def get_situation_coverage(kind: str | None = None, status: str | None = None, limit: int = 100) -> str:
+        """监测覆盖盲区：链/链节点/企业的覆盖状态与置信度。"""
+        con = auth.connect(DB_PATH)
+        try:
+            return _j(dict(rows=COV.list_coverage(con, target_type=kind, status=status, limit=limit), summary=COV.summary(con)))
+        finally:
+            con.close()
+
+    @mcp.tool()
+    def list_causal_hypotheses(limit: int = 20) -> str:
+        """因果假设账本：预测、置信度、验证状态。"""
+        con = auth.connect(DB_PATH)
+        try:
+            return _j(dict(rows=HYP.list_all(con, limit=limit)))
+        finally:
+            con.close()
+
+    @mcp.tool()
+    def list_ontology_candidates(status: str = 'candidate', limit: int = 50) -> str:
+        """本体演化候选：从监测语料发现的新术语/技术/实体。"""
+        con = auth.connect(DB_PATH)
+        try:
+            return _j(dict(rows=ONTO.list_all(con, status=status, limit=limit)))
         finally:
             con.close()
 

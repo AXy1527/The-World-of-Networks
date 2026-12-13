@@ -60,6 +60,13 @@ class StubLLM:
         if purpose == 'monitor_ask.v1':
             return {'data': {'answer': '测试回答 [D1]', 'citations': ['D1'], 'followups': ['继续观察'], 'caveats': ''},
                     'model': 'stub', 'cached': False, 'tokens': 100, 'cost': 0.001}
+        if purpose == 'monitor_hypothesis_build.v1':
+            return {'data': {'predictions': [{'signal': '半导体材料相关高影响动态继续出现', 'keywords': ['半导体材料'], 'within_days': 30}],
+                             'counter_evidence': ['产业需求突然消失'], 'confidence': 0.6},
+                    'model': 'stub', 'cached': False, 'tokens': 100, 'cost': 0.001}
+        if purpose == 'monitor_hypothesis_check.v1':
+            return {'data': {'verdict': 'support', 'supporting': ['D1'], 'refuting': [], 'note': '测试支持'},
+                    'model': 'stub', 'cached': False, 'tokens': 100, 'cost': 0.001}
         if purpose == 'monitor_causal.v1':
             return dict(data={'chains': [dict(title='测试链', thesis='测试论点', steps=[
                 dict(role='触发', text='a', refs=['I1', 'I999']), dict(role='传导', text='b', refs=['I2']),
@@ -74,16 +81,18 @@ class StubLLM:
 class FakeClient:
     provider = 'deepseek'
     def search(self, query, limit=6, since=None, default_date=None):
+        from datetime import date
+        d = date.today().isoformat()
         return [{'title': f'半导体材料与HBM最新进展 {query[:20]}', 'url': 'https://example.com/a?utm_source=x',
                  'snippet': '半导体材料 HBM', 'summary': '摘要',
                  'text': '半导体材料靶材与HBM供应链最新进展，出口管制升级。' * 20,
-                 'source': 'example', 'provider': 'deepseek_search', 'date': '2026-12-05',
-                 'published_at': '2026-12-05T00:00:00', 'published_date': '2026-12-05',
+                 'source': 'example', 'provider': 'deepseek_search', 'date': d,
+                 'published_at': d + 'T00:00:00', 'published_date': d,
                  'date_estimated': 0, 'score': 0.9},
                 {'title': '重复 URL 的同一篇', 'url': 'https://example.com/a?utm_campaign=y',
                  'snippet': '半导体材料', 'summary': '摘要', 'text': '半导体材料靶材与HBM供应链最新进展。' * 20,
-                 'source': 'example', 'provider': 'deepseek_search', 'date': '2026-12-05',
-                 'published_at': '2026-12-05T00:00:00', 'published_date': '2026-12-05',
+                 'source': 'example', 'provider': 'deepseek_search', 'date': d,
+                 'published_at': d + 'T00:00:00', 'published_date': d,
                  'date_estimated': 0, 'score': 0.8}]
     def fetch(self, url):
         return '', ''
@@ -325,6 +334,48 @@ def test_scoped_brief():
     assert r2.get('ok') or r2.get('reason') == 'no_items', r2
 
 
+@case('覆盖盲区')
+def test_coverage():
+    from wlp.agents.monitor import coverage
+    r = coverage.build(CON)
+    assert r['total'] > 100, r
+    assert coverage.list_coverage(CON, target_type='chain', limit=5)
+    assert coverage.summary(CON)['rows']
+
+
+@case('证据独立性 / 争议')
+def test_evidence():
+    from wlp.agents.monitor import evidence
+    r = evidence.build(CON)
+    assert r['clusters'] > 0, r
+    assert isinstance(evidence.clusters(CON), list)
+    assert isinstance(evidence.conflicts(CON), list)
+
+
+@case('因果假设账本')
+def test_hypotheses():
+    from wlp.agents.monitor import hypothesis
+    b = hypothesis.build(CON, StubLLM())
+    assert b['hypotheses'] >= 1, b
+    rows = hypothesis.list_all(CON)
+    assert rows and rows[0]['predictions']
+    c = hypothesis.check(CON, StubLLM())
+    assert c['checked'] >= 1, c
+    assert hypothesis.detail(CON, rows[0]['id'])['checks']
+
+
+@case('本体演化候选')
+def test_evolution():
+    from wlp.agents.monitor import evolution
+    r = evolution.build(CON)
+    assert r['scanned'] > 0
+    rows = evolution.list_all(CON)
+    if rows:
+        d = evolution.decide(CON, rows[0]['id'], 'accepted')
+        assert d['status'] == 'accepted'
+        assert CON.execute('SELECT 1 FROM monitor_semantic_term WHERE term=?', (rows[0]['term'],)).fetchone()
+
+
 @case('不改平台 identity / world_version')
 def test_no_platform_mutation():
     w1 = store.World(CON).version
@@ -353,7 +404,7 @@ def test_mcp():
     import asyncio
     mcp = mcp_server.create_server()
     tools = asyncio.run(mcp.list_tools())
-    assert len(tools) == 15, [t.name for t in tools]
+    assert len(tools) == 18, [t.name for t in tools]
 
 
 def main():

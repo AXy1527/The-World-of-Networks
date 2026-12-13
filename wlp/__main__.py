@@ -61,6 +61,16 @@ def main():
     p.add_argument('question'); p.add_argument('--db', default=None); p.add_argument('--chain', type=int, default=None)
     p.add_argument('--board', default=None); p.add_argument('--from', dest='from_date', default=None); p.add_argument('--to', dest='to_date', default=None)
     p.add_argument('--no-llm', action='store_true')
+    p = msub.add_parser('coverage')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('evidence')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('ontology')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('hypotheses')
+    p.add_argument('--db', default=None); p.add_argument('--build', action='store_true'); p.add_argument('--check', action='store_true'); p.add_argument('--no-llm', action='store_true')
+    p = msub.add_parser('cognition')
+    p.add_argument('--db', default=None); p.add_argument('--no-llm', action='store_true')
 
     a = ap.parse_args()
     if a.cmd == 'monitor':
@@ -166,6 +176,37 @@ def main():
             print(json.dumps(askmod.ask(con, None if a.no_llm else Gateway(con), a.question,
                                         {k: v for k, v in scope.items() if v not in (None, '')}),
                              ensure_ascii=False, indent=1))
+        elif a.mcmd == 'coverage':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import coverage
+            print(json.dumps(coverage.build(connect(db)), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'evidence':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import evidence
+            print(json.dumps(evidence.build(connect(db)), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'ontology':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import evolution
+            print(json.dumps(evolution.build(connect(db)), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'hypotheses':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import hypothesis
+            from wlp.agents.monitor.gateway import Gateway
+            con = connect(db); llm = None if a.no_llm else Gateway(con)
+            out = {}
+            if a.build or not a.check:
+                out['build'] = hypothesis.build(con, llm)
+            if a.check or not a.build:
+                out['check'] = hypothesis.check(con, llm)
+            print(json.dumps(out, ensure_ascii=False, indent=1))
+        elif a.mcmd == 'cognition':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import coverage, evidence, evolution, hypothesis
+            from wlp.agents.monitor.gateway import Gateway
+            con = connect(db); llm = None if a.no_llm else Gateway(con)
+            out = dict(coverage=coverage.build(con), evidence=evidence.build(con), ontology=evolution.build(con),
+                       hypotheses=hypothesis.build(con, llm), checks=hypothesis.check(con, llm))
+            print(json.dumps(out, ensure_ascii=False, indent=1))
         elif a.mcmd == 'classify':
             from wlp.hub.store import connect
             from wlp.agents.monitor import enrich

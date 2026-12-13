@@ -87,7 +87,7 @@ def build(con, note='semantic v1') -> dict:
     terms = _terms(con)
     data = canon(terms) + canon(METRICS)
     version = 'SEM-' + digest({'terms': terms, 'metrics': METRICS})
-    con.execute('DELETE FROM monitor_semantic_term')
+    con.execute("DELETE FROM monitor_semantic_term WHERE source <> 'ontology_evolution'")
     con.executemany('''INSERT OR REPLACE INTO monitor_semantic_term
                        (term,kind,target_type,target_id,weight,source,version) VALUES(?,?,?,?,?,?,?)''',
                     [(x['term'], x['kind'], x['target_type'], x['target_id'], x['weight'], x['source'], version) for x in terms])

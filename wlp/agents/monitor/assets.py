@@ -240,4 +240,13 @@ def impact(con) -> dict:
         coverage=dict(chains=q('SELECT COUNT(DISTINCT target_id) c FROM monitor_link WHERE target_type="chain"'),
                       nodes=q('SELECT COUNT(DISTINCT target_id) c FROM monitor_link WHERE target_type="chain_node"'),
                       enterprises=q('SELECT COUNT(DISTINCT target_id) c FROM monitor_link WHERE target_type="enterprise"')),
+        cognition=dict(
+            coverage_total=q('SELECT COUNT(*) c FROM monitor_coverage'),
+            blind=q("SELECT COUNT(*) c FROM monitor_coverage WHERE status='unmonitored'"),
+            thin=q("SELECT COUNT(*) c FROM monitor_coverage WHERE status='thin'"),
+            conflicts=q('SELECT COUNT(*) c FROM monitor_conflict'),
+            hypotheses=q('SELECT COUNT(*) c FROM monitor_hypothesis'),
+            active_hypotheses=q("SELECT COUNT(*) c FROM monitor_hypothesis WHERE status='active'"),
+            ontology_candidates=q("SELECT COUNT(*) c FROM monitor_ontology_candidate WHERE status='candidate'"),
+        ),
     )

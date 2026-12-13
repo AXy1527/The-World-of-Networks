@@ -62,10 +62,14 @@ def trigger(mode: str = 'daily', budget: int | None = None, kind: str = 'collect
             from wlp.agents.llm import Client
             llm = Client(con)
             if kind == 'collect':
-                from . import collect, semantic, assets, subscriptions
+                from . import collect, semantic, assets, subscriptions, coverage, evidence, evolution, hypothesis
                 collect.run(mode=mode, budget=budget, trigger=trigger_name, llm=llm)
                 semantic.build(con)
                 assets.build(con)
+                coverage.build(con)
+                evidence.build(con)
+                evolution.build(con)
+                hypothesis.check(con, llm)
                 subscriptions.check(con)
             elif kind == 'synth':
                 from . import synth
@@ -120,13 +124,20 @@ def loop():   # pragma: no cover —— 由 compose 的 world-monitor 调用
             llm = Client(con)
             if last_collect < _last_slot(now, str(sched.get('collect_at') or '06:10')).timestamp():
                 collect.run(mode='daily', trigger='schedule', llm=llm)
-                from . import semantic, assets, subscriptions
+                from . import semantic, assets, subscriptions, coverage, evidence, evolution, hypothesis
                 semantic.build(con)
                 assets.build(con)
+                coverage.build(con)
+                evidence.build(con)
+                evolution.build(con)
+                hypothesis.check(con, llm)
                 subscriptions.check(con)
                 last_collect = time.time()
             if last_brief < _last_slot(now, str(sched.get('daily_brief_at') or '07:30')).timestamp():
                 synth.daily_briefs(con, llm)
+                from . import hypothesis
+                hypothesis.build(con, llm)
+                hypothesis.check(con, llm)
                 last_brief = time.time()
             if now.weekday() == int(sched.get('weekly_day') or 1) and now.hour * 60 + now.minute >= _minutes(str(sched.get('weekly_synthesis_at') or '08:10')) and last_week < now.replace(hour=8, minute=10, second=0, microsecond=0).timestamp():
                 synth.run_all(con, llm, weekly=True)

@@ -32,7 +32,7 @@
   const S = { view: 'events', ev: { tier: 'all', type: '', q: '', sel: null }, node: '4.22.106', out: null, what: null, pl: null, cache: {}, replay: null, gov: 'candidate',
     mon: { tab: 'overview', q: '', from: '', to: '', board: '', track: '', chain: '', category: '', impact: '', origin: '', node: '', days: 30,
       cursor: null, nextCursor: null, selected: null, chainNo: null, briefId: null, newKey: null,
-      ask: null, askScope: {}, askQ: '', subMsg: null } };
+      ask: null, askScope: {}, askQ: '', subMsg: null, cog: 'coverage' } };
   const cache = async (k, f) => (S.cache[k] = S.cache[k] || (await f()));
   const invalidate = (...ks) => { if (!ks.length) S.cache = {}; else ks.forEach((k) => delete S.cache[k]); };
 
@@ -575,7 +575,7 @@
   }
 
   /* =================================================================== AI 态势监测 */
-  const MON_TABS = [['overview', '总览'], ['items', '态势清单'], ['chains', '产业链跟踪'], ['causal', '因果链'], ['briefs', '产业简报'], ['assistant', '研究助手'], ['subscriptions', '订阅预警'], ['impact', '平台成效'], ['runs', '采集运行']];
+  const MON_TABS = [['overview', '总览'], ['items', '态势清单'], ['chains', '产业链跟踪'], ['causal', '因果链'], ['briefs', '产业简报'], ['assistant', '研究助手'], ['subscriptions', '订阅预警'], ['impact', '平台成效'], ['cognition', '态势认知'], ['runs', '采集运行']];
   const BC = { '大算力': 'var(--event)', '大数据': 'var(--accent)', '大模型': 'var(--sim)', '智能终端': 'var(--plan)', '宏观专项': 'var(--warn)' };
   const monImp = (n) => n == null ? '<span class="pill">影响力 —</span>' : `<span class="pill ${n >= 8 ? 'neg' : n >= 6 ? 'warn' : 'acc'}">影响力 ${n}</span>`;
   const monTabBar = () => `<div class="mon-tabs">${MON_TABS.map(([k, l]) => `<button class="${S.mon.tab === k ? 'on' : ''}" data-mon-tab="${k}">${l}</button>`).join('')}</div>`;
@@ -592,6 +592,7 @@
     else if (M.tab === 'assistant') body = await monAssistant(chains);
     else if (M.tab === 'subscriptions') body = await monSubscriptions(chains);
     else if (M.tab === 'impact') body = await monImpact();
+    else if (M.tab === 'cognition') body = await monCognition(chains);
     else body = await monRuns(chains);
     return head('var(--event)', '态势感知 · 本体驱动', 'AI 态势监测',
       '以平台本体的 104 条产业链、1,756 个链节点、6,831 家企业为关注点，每天全网检索、去重、归链；动态按产业链组织，再合成因果链和产业简报。研究员可通过 OAG API / MCP 直接查这份动态库。',
@@ -823,6 +824,41 @@
         <div class="card"><h3>说明</h3><div class="muted sm" style="line-height:1.9">情境资产是可被 Agent 调用的统一读模型；向量使用本地哈希词袋，后续可替换为模型 Embedding。Ask/简报的引用都可回查动态。</div></div></div></div>`;
   }
 
+  async function monCognition(chains) {
+    const M = S.mon;
+    const tabs = [['coverage', '覆盖盲区'], ['evidence', '证据争议'], ['hypotheses', '假设账本'], ['ontology', '本体演化']];
+    const bar = `<div class="mon-tabs" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button class="${M.cog === k ? 'on' : ''}" data-mon-cog="${k}">${l}</button>`).join('')}</div>`;
+    let body = '';
+    if (M.cog === 'coverage') {
+      const d = await api('/monitor/coverage?limit=200');
+      const st = (s) => ({ covered: '<span class="pill ok">已覆盖</span>', thin: '<span class="pill warn">弱覆盖</span>', queried_empty: '<span class="pill">已查无动态</span>', unmonitored: '<span class="pill neg">未监测</span>' }[s] || `<span class="pill">${esc(s)}</span>`);
+      const rows = (d.rows || []).map((x) => `<tr><td>${st(x.status)}</td><td>${esc(x.target_type)}</td><td><b>${esc(x.name)}</b><div class="muted xs">${esc(x.parent || '')}</div></td><td class="num tn">${x.items || 0}</td><td class="num tn">${x.independent_sources || 0}</td><td class="num tn">${x.score}</td><td class="muted xs">${esc(x.last_seen || '—')}</td></tr>`).join('');
+      const srows = (d.summary || {}).rows || [];
+      const counts = {}; srows.forEach((x) => { counts[x.target_type] = counts[x.target_type] || {}; counts[x.target_type][x.status] = x.n; });
+      body = `<div class="grid g4">${kpi('var(--neg)', '未监测', n0(srows.filter((x) => x.status === 'unmonitored').reduce((a, x) => a + x.n, 0)), '查询计划从未覆盖')}${kpi('var(--warn)', '弱覆盖', n0(srows.filter((x) => x.status === 'thin').reduce((a, x) => a + x.n, 0)), '单一来源/过期')}
+        ${kpi('var(--accent)', '已查无动态', n0(srows.filter((x) => x.status === 'queried_empty').reduce((a, x) => a + x.n, 0)), '查过但没有新动态')}${kpi('var(--plan)', '已覆盖', n0(srows.filter((x) => x.status === 'covered').reduce((a, x) => a + x.n, 0)), '多来源且有近期动态')}</div>
+        <div class="card" style="margin-top:14px"><h3>覆盖盲区清单<small>按状态和得分排序</small><span class="r"><button class="btn sm" data-mon-cov-rebuild="1">重建覆盖</button></span></h3><div class="scroll" style="max-height:560px"><table><thead><tr><th>状态</th><th>类型</th><th>对象</th><th class="num">动态</th><th class="num">独立来源</th><th class="num">得分</th><th>最近动态</th></tr></thead>${rows || '<tr><td class="empty">还没有覆盖数据</td></tr>'}</table></div></div>`;
+    } else if (M.cog === 'evidence') {
+      const [c, cl] = await Promise.all([api('/monitor/evidence/conflicts?limit=50'), api('/monitor/evidence/clusters?limit=30')]);
+      const cards = (c.rows || []).map((x) => `<div class="card mon-causal"><h3>${esc(x.summary)}<small>${esc(x.severity)} · ${esc(x.status)}</small></h3><div class="muted xs">${(x.claims || []).map((cl) => `${esc(cl.value_text)} · ${esc(cl.item_id)} · ${esc(cl.published_date || '')}`).join('；')}</div></div>`).join('');
+      body = `<div class="row" style="margin-bottom:12px"><span class="muted sm">数字冲突来自同一主体/指标/单位/期间的不同说法；不是事实裁定，是待核实线索。</span><span class="sp"></span><button class="btn sm" data-mon-ev-rebuild="1">重建证据簇</button></div>
+        <div class="split"><div class="stack"><div class="card"><h3>数字争议<small>${c.rows ? c.rows.length : 0}</small></h3>${cards || '<div class="empty">没有检测到明显数字冲突</div>'}</div></div>
+        <div class="stack"><div class="card"><h3>转载/同源簇<small>${cl.rows ? cl.rows.length : 0}</small></h3><table><thead><tr><th>内容簇</th><th class="num">条数</th><th class="num">独立来源</th><th>最近</th></tr></thead>${(cl.rows || []).map((x) => `<tr><td>${esc(x.summary)}<div class="muted xs">${esc(x.id)}</div></td><td class="num tn">${x.item_count}</td><td class="num tn">${x.independent_sources}</td><td class="muted xs">${esc(x.last_seen || '')}</td></tr>`).join('') || '<tr><td class="empty">暂无</td></tr>'}</table></div></div></div>`;
+    } else if (M.cog === 'hypotheses') {
+      const d = await api('/monitor/hypotheses?limit=50');
+      const cards = (d.rows || []).map((h) => `<div class="card mon-causal"><h3>${esc(h.title)}<small>${esc(h.status)} · 置信度 ${h.confidence}</small></h3><p class="ink2">${esc(h.thesis)}</p>
+        <div class="muted xs">预测：${(h.predictions || []).map((p) => esc(p.signal) + '（' + p.within_days + '天）').join('；') || '—'}</div>
+        ${(h.counter_evidence || []).length ? `<div class="muted xs">反证观察：${h.counter_evidence.map(esc).join('；')}</div>` : ''}
+        <div class="row" style="margin-top:8px"><button class="btn sm" data-mon-hyp-check="${esc(h.id)}">检查此假设</button></div></div>`).join('');
+      body = `<div class="row" style="margin-bottom:12px"><span class="muted sm">假设来自因果链，带预测与反证；每日检查，置信度会变化，不是一次性结论。</span><span class="sp"></span><button class="btn sm" data-mon-hyp-build="1">从因果链生成假设</button><button class="btn sm" data-mon-hyp-check="1">检查全部</button></div>${cards || '<div class="card empty">还没有假设。先合成因果链，再生成假设。</div>'}`;
+    } else {
+      const d = await api('/monitor/ontology/candidates?limit=100');
+      body = `<div class="row" style="margin-bottom:12px"><span class="muted sm">从监测语料发现本体外术语；接受后只进入语义层，不直接改平台核心本体。</span><span class="sp"></span><button class="btn sm" data-mon-onto-build="1">发现新术语</button></div>
+        <div class="card"><table><thead><tr><th>候选术语</th><th>类型</th><th class="num">证据</th><th class="num">分</th><th>建议挂接</th><th>示例</th><th></th></tr></thead>${(d.rows || []).map((x) => `<tr><td><b>${esc(x.term)}</b></td><td class="sm">${esc(x.kind)}</td><td class="num tn">${x.evidence_count}</td><td class="num tn">${x.score}</td><td class="sm">${esc(x.suggested_parent || '—')} ${esc(x.suggested_target || '')}</td><td class="muted xs">${(x.examples || []).map(esc).join(' / ')}</td><td style="white-space:nowrap"><button class="btn sm" data-mon-onto-decide="${esc(x.id)}|accepted">接受</button><button class="btn sm" data-mon-onto-decide="${esc(x.id)}|rejected">驳回</button></td></tr>`).join('') || '<tr><td class="empty">还没有候选</td></tr>'}</table></div>`;
+    }
+    return bar + body;
+  }
+
   async function monRuns(chains) {
     const M = S.mon;
     const [runs, targets, cw] = await Promise.all([api('/monitor/runs?limit=30'), api('/monitor/targets'), api('/monitor/crosswalk?limit=200')]);
@@ -1009,6 +1045,17 @@
       if (d.monSubDel) { await api('/monitor/subscriptions/' + encodeURIComponent(d.monSubDel) + '/delete', {}); toast('已删除订阅'); return render(); }
       if (d.monSubsCheck) { const r = await api('/monitor/subscriptions/check', {}); toast(`检查完成：新增 ${r.alerts} 条预警`); return render(); }
       if (d.monImpactRebuild) { toast('正在重建语义/资产/向量…'); t.disabled = true; const r = await api('/monitor/assets/rebuild', {}); toast(`重建完成：${r.assets.total} 个资产`); return render(); }
+      if (d.monCog) { S.mon.cog = d.monCog; return render(); }
+      if (d.monCovRebuild) { toast('正在重建覆盖…'); t.disabled = true; const r = await api('/monitor/coverage/rebuild', {}); toast(`覆盖重建：${r.total} 个对象`); return render(); }
+      if (d.monEvRebuild) { toast('正在重建证据簇…'); t.disabled = true; const r = await api('/monitor/evidence/rebuild', {}); toast(`证据重建：${r.clusters} 簇 / ${r.conflicts} 争议`); return render(); }
+      if (d.monHypBuild) { toast('正在从因果链生成假设…'); t.disabled = true; const r = await api('/monitor/hypotheses/build', {}); toast(`生成 ${r.hypotheses} 条假设`); return render(); }
+      if (d.monHypCheck) { toast('正在检查假设…'); t.disabled = true; const id = d.monHypCheck === '1' ? null : d.monHypCheck; const r = await api('/monitor/hypotheses/check', { id }); toast(`检查 ${r.checked} 条假设`); return render(); }
+      if (d.monOntoBuild) { toast('正在发现新术语…'); t.disabled = true; const r = await api('/monitor/ontology/candidates/build', {}); toast(`发现 ${r.candidates} 个候选`); return render(); }
+      if (d.monOntoDecide) {
+        const [id, status] = d.monOntoDecide.split('|');
+        await api('/monitor/ontology/candidates/' + encodeURIComponent(id) + '/decide', { status });
+        toast(status === 'accepted' ? '已接受，进入语义层' : '已驳回'); return render();
+      }
       if (d.seg) {
         const v = d.val;
         if (d.seg === 'evTier') { S.ev.tier = v; S.ev.sel = null; }

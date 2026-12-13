@@ -9,7 +9,7 @@ from urllib.parse import unquote
 
 from wlp.util import DB_PATH
 from . import auth, config, crosswalk
-from . import ask as ASK, assets as ASSETS, semantic as SEM, subscriptions as SUB
+from . import ask as ASK, assets as ASSETS, coverage as COV, evidence as EV, evolution as ONTO, hypothesis as HYP, semantic as SEM, subscriptions as SUB
 from .auth import AuthError, RateLimited
 from .gateway import Gateway
 from .query import MonitorReader
@@ -118,6 +118,17 @@ def _oag(app, method, path, q, body, headers, basic_ok):
                 return _envelope(dict(rows=ASK.history(con, limit=int(_q1(q, 'limit', 20)))))
             if path == '/api/oag/v1/impact':
                 return _envelope(ASSETS.impact(con))
+            if path == '/api/oag/v1/coverage':
+                return _envelope(dict(rows=COV.list_coverage(con, target_type=_q1(q, 'kind'), status=_q1(q, 'status'),
+                                                              limit=int(_q1(q, 'limit', 200))),
+                                      summary=COV.summary(con)))
+            if path == '/api/oag/v1/evidence/conflicts':
+                return _envelope(dict(rows=EV.conflicts(con, limit=int(_q1(q, 'limit', 50)))))
+            if path == '/api/oag/v1/hypotheses':
+                return _envelope(dict(rows=HYP.list_all(con, limit=int(_q1(q, 'limit', 50)))))
+            if path == '/api/oag/v1/ontology/candidates':
+                return _envelope(dict(rows=ONTO.list_all(con, status=_q1(q, 'status', 'candidate'),
+                                                         limit=int(_q1(q, 'limit', 100)))))
             raise KeyError(path)
         finally:
             if r is not None:
@@ -162,12 +173,17 @@ def _openapi() -> dict:
                     'GET /api/oag/v1/assets/{id}',
                     'GET /api/oag/v1/agent/runs?limit=',
                     'GET /api/oag/v1/impact',
+                    'GET /api/oag/v1/coverage?kind=&status=',
+                    'GET /api/oag/v1/evidence/conflicts',
+                    'GET /api/oag/v1/hypotheses',
+                    'GET /api/oag/v1/ontology/candidates',
                 ],
                 mcp_tools=['search_industry_dynamics', 'get_industry_dynamic', 'list_industry_chains',
                            'get_industry_chain_dynamics', 'get_industry_chain_daily', 'list_causal_chains',
                            'get_causal_chain', 'list_industry_briefs', 'get_industry_brief',
                            'get_monitor_stats', 'get_platform_chain', 'get_platform_node',
-                           'ask_industry_situation', 'get_semantic_context', 'get_industry_asset'])
+                           'ask_industry_situation', 'get_semantic_context', 'get_industry_asset',
+                           'get_situation_coverage', 'list_causal_hypotheses', 'list_ontology_candidates'])
 
 
 def _monitor(app, method, path, q, body):
@@ -237,6 +253,48 @@ def _monitor(app, method, path, q, body):
                 con = _write_con(app)
                 try:
                     return ASSETS.impact(con)
+                finally:
+                    con.close()
+            if path == '/api/monitor/coverage':
+                con = _write_con(app)
+                try:
+                    rows = COV.list_coverage(con, target_type=_q1(q, 'kind'), status=_q1(q, 'status'),
+                                             limit=int(_q1(q, 'limit', 200)))
+                    return dict(rows=rows, count=len(rows), summary=COV.summary(con))
+                finally:
+                    con.close()
+            if path == '/api/monitor/evidence/clusters':
+                con = _write_con(app)
+                try:
+                    rows = EV.clusters(con, limit=int(_q1(q, 'limit', 50)))
+                    return dict(rows=rows, count=len(rows))
+                finally:
+                    con.close()
+            if path == '/api/monitor/evidence/conflicts':
+                con = _write_con(app)
+                try:
+                    rows = EV.conflicts(con, limit=int(_q1(q, 'limit', 50)))
+                    return dict(rows=rows, count=len(rows))
+                finally:
+                    con.close()
+            if path == '/api/monitor/hypotheses':
+                con = _write_con(app)
+                try:
+                    rows = HYP.list_all(con, limit=int(_q1(q, 'limit', 50)))
+                    return dict(rows=rows, count=len(rows))
+                finally:
+                    con.close()
+            if (m := re.fullmatch(r'/api/monitor/hypotheses/([^/]+)', path)):
+                con = _write_con(app)
+                try:
+                    return HYP.detail(con, m.group(1))
+                finally:
+                    con.close()
+            if path == '/api/monitor/ontology/candidates':
+                con = _write_con(app)
+                try:
+                    rows = ONTO.list_all(con, status=_q1(q, 'status', 'candidate'), limit=int(_q1(q, 'limit', 100)))
+                    return dict(rows=rows, count=len(rows))
                 finally:
                     con.close()
             if path == '/api/monitor/subscriptions':
@@ -346,6 +404,43 @@ def _monitor(app, method, path, q, body):
                 con = _write_con(app)
                 try:
                     return dict(read=SUB.mark_read(con, m.group(1)))
+                finally:
+                    con.close()
+            if path == '/api/monitor/coverage/rebuild':
+                con = _write_con(app)
+                try:
+                    return COV.build(con)
+                finally:
+                    con.close()
+            if path == '/api/monitor/evidence/rebuild':
+                con = _write_con(app)
+                try:
+                    return EV.build(con)
+                finally:
+                    con.close()
+            if path == '/api/monitor/hypotheses/build':
+                con = _write_con(app)
+                try:
+                    return HYP.build(con, Gateway(con))
+                finally:
+                    con.close()
+            if path == '/api/monitor/hypotheses/check':
+                con = _write_con(app)
+                try:
+                    return HYP.check(con, Gateway(con), hid=(body or {}).get('id'))
+                finally:
+                    con.close()
+            if path == '/api/monitor/ontology/candidates/build':
+                con = _write_con(app)
+                try:
+                    return ONTO.build(con)
+                finally:
+                    con.close()
+            if (m := re.fullmatch(r'/api/monitor/ontology/candidates/([^/]+)/decide', path)):
+                con = _write_con(app)
+                try:
+                    b = body or {}
+                    return ONTO.decide(con, m.group(1), str(b.get('status') or 'accepted'), str(b.get('note') or ''))
                 finally:
                     con.close()
         raise KeyError(path)

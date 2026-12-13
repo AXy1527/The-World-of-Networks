@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS monitor_chain_daily (
 CREATE TABLE IF NOT EXISTS monitor_meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 DDL_V2 = """
 -- ---------------- 语义层：术语、指标口径、版本
@@ -223,6 +223,63 @@ CREATE TABLE IF NOT EXISTS monitor_llm_usage (
 );
 """
 
+DDL_V3 = """
+-- ---------------- 态势认知层：覆盖盲区
+CREATE TABLE IF NOT EXISTS monitor_coverage (
+  target_type TEXT NOT NULL, target_id TEXT NOT NULL, name TEXT, parent TEXT,
+  status TEXT, score REAL, items INTEGER DEFAULT 0, independent_sources INTEGER DEFAULT 0,
+  last_seen TEXT, last_query TEXT, query_count INTEGER DEFAULT 0, updated_at TEXT, detail_json TEXT,
+  PRIMARY KEY (target_type, target_id)
+);
+CREATE INDEX IF NOT EXISTS ix_mcov_status ON monitor_coverage(status, target_type);
+
+-- ---------------- 证据独立性：内容簇、独立信源
+CREATE TABLE IF NOT EXISTS monitor_evidence_cluster (
+  id TEXT PRIMARY KEY, canonical_item_id TEXT, cluster_key TEXT, method TEXT,
+  item_count INTEGER DEFAULT 0, independent_sources INTEGER DEFAULT 0,
+  first_seen TEXT, last_seen TEXT, summary TEXT, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS monitor_evidence_member (
+  cluster_id TEXT, item_id TEXT, source_domain TEXT, source TEXT, published_date TEXT,
+  is_primary INTEGER DEFAULT 0, PRIMARY KEY (cluster_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS ix_mev_member_item ON monitor_evidence_member(item_id);
+
+-- ---------------- Claim 与争议
+CREATE TABLE IF NOT EXISTS monitor_claim (
+  id TEXT PRIMARY KEY, item_id TEXT, subject TEXT, metric TEXT, value_text TEXT,
+  value_num REAL, unit TEXT, period TEXT, quote TEXT, method TEXT, created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_mclaim_subject ON monitor_claim(subject, metric, period);
+CREATE TABLE IF NOT EXISTS monitor_conflict (
+  id TEXT PRIMARY KEY, subject TEXT, metric TEXT, period TEXT, severity TEXT, status TEXT,
+  summary TEXT, claims_json TEXT, created_at TEXT, updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_mconflict_status ON monitor_conflict(status, severity);
+
+-- ---------------- 因果假设账本
+CREATE TABLE IF NOT EXISTS monitor_hypothesis (
+  id TEXT PRIMARY KEY, title TEXT, thesis TEXT, steps_json TEXT, predictions_json TEXT,
+  counter_json TEXT, status TEXT, confidence REAL, source_causal_id TEXT,
+  created_at TEXT, updated_at TEXT, last_check_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_mhyp_status ON monitor_hypothesis(status, updated_at);
+CREATE TABLE IF NOT EXISTS monitor_hypothesis_check (
+  id TEXT PRIMARY KEY, hypothesis_id TEXT, checked_at TEXT, verdict TEXT,
+  supporting_json TEXT, refuting_json TEXT, note TEXT,
+  confidence_before REAL, confidence_after REAL
+);
+CREATE INDEX IF NOT EXISTS ix_mhypcheck_h ON monitor_hypothesis_check(hypothesis_id, checked_at);
+
+-- ---------------- 本体演化候选
+CREATE TABLE IF NOT EXISTS monitor_ontology_candidate (
+  id TEXT PRIMARY KEY, term TEXT, kind TEXT, score REAL, evidence_count INTEGER DEFAULT 0,
+  examples_json TEXT, suggested_parent TEXT, suggested_target TEXT, status TEXT,
+  note TEXT, created_at TEXT, reviewed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_monto_status ON monitor_ontology_candidate(status, score);
+"""
+
 
 def _columns(con: sqlite3.Connection, table: str) -> set[str]:
     return {r[1] for r in con.execute(f'PRAGMA table_info({table})')}
@@ -285,13 +342,17 @@ def ensure(con: sqlite3.Connection) -> str:
         version = int(meta_get(con, 'monitor_schema_version', 1) or 1)
         if version >= SCHEMA_VERSION:
             return meta_get(con, 'monitor_fts', 'like') or 'like'
-        con.executescript(DDL_V2)
+        if version < 2:
+            con.executescript(DDL_V2)
+        if version < 3:
+            con.executescript(DDL_V3)
         add_column_if_missing(con, 'monitor_item', 'date_estimated', 'INTEGER DEFAULT 0')
         meta_set(con, 'monitor_schema_version', SCHEMA_VERSION)
         con.commit()
         return meta_get(con, 'monitor_fts', 'like') or 'like'
     con.executescript(DDL)
     con.executescript(DDL_V2)
+    con.executescript(DDL_V3)
     add_column_if_missing(con, 'monitor_item', 'date_estimated', 'INTEGER DEFAULT 0')
     mode = _try_fts(con)
     _triggers(con, mode)
