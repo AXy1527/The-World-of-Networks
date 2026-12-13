@@ -9,7 +9,7 @@ from urllib.parse import unquote
 
 from wlp.util import DB_PATH
 from . import auth, config, crosswalk
-from . import ask as ASK, assets as ASSETS, alignment as ALIGN, coverage as COV, evidence as EV, evolution as ONTO, hypothesis as HYP, ontology_evolution as ONTO2, semantic as SEM, subscriptions as SUB
+from . import ask as ASK, assets as ASSETS, alignment as ALIGN, coverage as COV, evidence as EV, evolution as ONTO, hypothesis as HYP, ontology_evolution as ONTO2, ontology_agent as OAGENT, semantic as SEM, subscriptions as SUB
 from .auth import AuthError, RateLimited
 from .gateway import Gateway
 from .query import MonitorReader
@@ -130,6 +130,9 @@ def _oag(app, method, path, q, body, headers, basic_ok):
                 return _envelope(dict(rows=_ontology_rows(con, status=_q1(q, 'status', 'candidate'),
                                                           kind=_q1(q, 'kind'), limit=int(_q1(q, 'limit', 100))),
                                       summary=_ontology_summary(con)))
+            if path == '/api/oag/v1/ontology/graph':
+                return _envelope(OAGENT.graph(con, status=_q1(q, 'status', 'accepted'),
+                                              limit=int(_q1(q, 'limit', 500))))
             if path == '/api/oag/v1/alignment':
                 return _envelope(dict(rows=ALIGN.list_all(con, status=_q1(q, 'status'), chain=_q1(q, 'chain'),
                                                           limit=int(_q1(q, 'limit', 200))), summary=ALIGN.summary(con)))
@@ -227,6 +230,7 @@ def _openapi() -> dict:
                     'GET /api/oag/v1/evidence/conflicts',
                     'GET /api/oag/v1/hypotheses',
                     'GET /api/oag/v1/ontology/candidates?kind=&status=',
+                    'GET /api/oag/v1/ontology/graph?status=accepted|proposed|all',
                     'GET /api/oag/v1/alignment?status=&chain=',
                 ],
                 mcp_tools=['search_industry_dynamics', 'get_industry_dynamic', 'list_industry_chains',
@@ -348,6 +352,13 @@ def _monitor(app, method, path, q, body):
                     rows = _ontology_rows(con, status=_q1(q, 'status', 'candidate'),
                                           kind=_q1(q, 'kind'), limit=int(_q1(q, 'limit', 100)))
                     return dict(rows=rows, count=len(rows), summary=_ontology_summary(con))
+                finally:
+                    con.close()
+            if path == '/api/monitor/ontology/graph':
+                con = _write_con(app)
+                try:
+                    return OAGENT.graph(con, status=_q1(q, 'status', 'accepted'),
+                                        limit=int(_q1(q, 'limit', 500)))
                 finally:
                     con.close()
             if path == '/api/monitor/alignment':
@@ -495,6 +506,16 @@ def _monitor(app, method, path, q, body):
                 con = _write_con(app)
                 try:
                     return dict(terms=ONTO.build(con), proposals=ONTO2.build(con))
+                finally:
+                    con.close()
+            if path == '/api/monitor/ontology/agent/build':
+                con = _write_con(app)
+                try:
+                    b = body or {}
+                    return OAGENT.run(con, Gateway(con), max_nodes=b.get('max_nodes'),
+                                      max_relations=b.get('max_relations'),
+                                      max_entities=b.get('max_entities'),
+                                      auto_accept=b.get('auto_accept'), force=bool(b.get('force')))
                 finally:
                     con.close()
             if path == '/api/monitor/alignment/rebuild':

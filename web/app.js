@@ -831,8 +831,19 @@
 
   async function monEvolution() {
     const M = S.mon;
-    const tabs = [['proposals', '演化提案'], ['alignment', '路线图对齐']];
+    const tabs = [['proposals', '演化提案'], ['graph', '演化图谱'], ['alignment', '路线图对齐']];
     const bar = `<div class="mon-tabs" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button class="${M.evo === k ? 'on' : ''}" data-mon-evo-tab="${k}">${l}</button>`).join('')}</div>`;
+    if (M.evo === 'graph') {
+      const d = await api('/monitor/ontology/graph?status=all&limit=500');
+      const sum = d.summary || {};
+      const by = sum.by_status || {};
+      const rows = (d.edges || []).map((x) => `<tr><td><b>${esc(x.from_name)}</b><div class="muted xs">${esc(x.from_type)}</div></td><td class="sm">${esc(x.relation)}<div class="muted xs">${esc(x.source || '')}</div></td><td><b>${esc(x.to_name)}</b><div class="muted xs">${esc(x.to_type)}</div></td><td class="num tn">${x.confidence}</td><td>${x.status === 'accepted' ? '<span class="pill ok">已入图</span>' : x.status === 'proposed' ? '<span class="pill warn">待确认</span>' : '<span class="pill neg">已驳回</span>'}</td></tr>`).join('');
+      const rels = Object.entries(sum.by_relation || {}).map(([k, v]) => `<span class="pill">${esc(k)} ${v}</span>`).join(' ');
+      return bar + `<div class="evo-hero"><div><h3>Agent 补全的本体演化图</h3><p class="muted sm">Agent 为新节点补定义和上下游、为实体/关系做规范化，先以“待确认”进入；人工接受或达到自动入图阈值后变“已入图”。平台核心本体不改。</p></div><button class="btn sm" data-mon-onto-agent="1">Agent 补全</button></div>
+        <div class="grid g4" style="margin:14px 0">${kpi('var(--event)', '图边', n0(sum.edges || 0), rels || '供应/合作/上游/下游/属于')}${kpi('var(--plan)', '节点', n0(sum.nodes || 0), '提案 + 链节点 + 企业')}
+        ${kpi('var(--accent)', '已入图', n0(by.accepted || 0), 'accepted')}${kpi('var(--warn)', '待确认', n0(by.proposed || 0), 'proposed')}</div>
+        <div class="card"><h3>关系边<small>${(d.edges || []).length} 条，按置信度排序</small></h3><div class="scroll" style="max-height:560px"><table><thead><tr><th>起点</th><th>关系</th><th>终点</th><th class="num">置信度</th><th>状态</th></tr></thead>${rows || '<tr><td class="empty">还没有 Agent 补全的关系边。点击右上角“Agent 补全”。</td></tr>'}</table></div></div>`;
+    }
     if (M.evo === 'alignment') {
       const d = await api('/monitor/alignment?limit=500');
       const sum = d.summary || {};
@@ -862,7 +873,7 @@
     }).join('')}</div>`;
     const statusBar = `<div class="row" style="margin:10px 0 14px"><span class="muted sm">每天从监测语料重新发现；人工接受/驳回后不会被重建覆盖。</span><span class="sp"></span>
       ${[['candidate', '待审'], ['accepted', '已接受'], ['rejected', '已驳回']].map(([k, l]) => `<button class="btn sm ${status === k ? '' : 'ghost'}" data-mon-evo-status="${k}">${l} ${n0((sum.total || {})[k] || 0)}</button>`).join('')}
-      <button class="btn sm" data-mon-onto-build="1">发现新候选</button></div>`;
+      <button class="btn sm" data-mon-onto-build="1">发现新候选</button><button class="btn sm ai" data-mon-onto-agent="1">Agent 补全</button></div>`;
     const cards = (d.rows || []).map(evoCard).join('') || `<div class="card empty">没有${statusLabel[status] || ''}候选。点击“发现新候选”重建。</div>`;
     return bar + `<div class="evo-hero"><div><h3>本体不是建一次，而是每天长一点</h3><p class="muted sm">从 9,600+ 条动态里发现：新术语、新企业、新供应/合作关系、新链环节、技术路线迁移。接受后进入监测语义层，不改平台核心本体。</p></div><span class="pill acc">Schema v4 · 五类提案</span></div>
       <div class="evo-pipe">${[['监测语料', '每天全网动态'], ['候选发现', '规则 + 频次 + 共现'], ['证据核验', '来源 / 引句 / 多来源'], ['人工审核', '接受 / 驳回'], ['语义层', '服务检索与 Ask']].map(([t, s], i) => `<div class="evo-step"><b>${t}</b><span>${s}</span></div>${i < 4 ? '<i class="evo-arrow">→</i>' : ''}`).join('')}</div>
@@ -874,23 +885,29 @@
   function evoCard(x) {
     const k = x.proposal_kind || x.kind || 'term';
     const p = x.payload || {};
+    const a = p.agent || null;
+    const chips = (label, arr) => (arr || []).length ? `<div class="evo-terms"><span class="muted xs">${label}</span>${arr.map((t) => `<span class="pill">${esc(t.short || t.text || t.name || t.key || t)}</span>`).join('')}</div>` : '';
     let detail = '';
     if (k === 'trend') {
       const group = (label, arr, cls) => `<div class="evo-terms"><span class="muted xs">${label}</span>${(arr || []).map((t) => `<span class="pill ${cls}">${esc(t)}</span>`).join('') || '<span class="muted xs">—</span>'}</div>`;
       detail = group('主力', p.main, 'acc') + group('新兴', p.emerging, 'warn') + group('退潮', p.watch, '');
     } else if (k === 'relation') {
-      detail = `<div class="evo-rel"><b>${esc(p.from_name || '')}</b><span class="evo-arrow">→</span><b>${esc(p.to_name || '')}</b><span class="pill">${esc(p.relation || '')}</span></div>${p.quote ? `<div class="muted sm" style="margin-top:4px">“${esc(p.quote)}”</div>` : ''}`;
+      detail = `<div class="evo-rel"><b>${esc(a ? a.from_name : p.from_name || '')}</b><span class="evo-arrow">→</span><b>${esc(a ? a.to_name : p.to_name || '')}</b><span class="pill">${esc(a ? a.relation : p.relation || '')}</span>${a ? `<span class="pill acc">Agent 置信度 ${a.confidence}</span>` : ''}</div>${p.quote ? `<div class="muted sm" style="margin-top:4px">“${esc(p.quote)}”</div>` : ''}`;
     } else if (k === 'entity') {
-      detail = `<div class="muted sm">建议挂接：${esc(p.suggested_node_name || '待人工判断')}</div>`;
+      detail = a
+        ? `<div class="muted sm">${esc(a.definition || '')}</div><div class="evo-terms"><span class="muted xs">${esc(a.entity_type || '实体')}</span>${(a.main_products || []).map((t) => `<span class="pill">${esc(t)}</span>`).join('')}</div><div class="muted sm">建议挂接：${esc(a.suggested_node_name || '待人工判断')}</div>`
+        : `<div class="muted sm">建议挂接：${esc(p.suggested_node_name || '待人工判断')}</div>`;
     } else if (k === 'node') {
-      detail = `<div class="muted sm">${esc(p.definition || '从语料发现的候选环节')}</div>`;
+      detail = a
+        ? `<div class="muted sm">${esc(a.definition || '')}</div><div class="evo-terms"><span class="muted xs">类别</span><span class="pill">${esc(a.category || '待定')}</span>${(a.aliases || []).map((t) => `<span class="pill">${esc(t)}</span>`).join('')}</div>${chips('上游', a.upstream)}${chips('下游', a.downstream)}`
+        : `<div class="muted sm">${esc(p.definition || '从语料发现的候选环节；点击“Agent 补全”生成定义和上下游。')}</div>`;
     } else {
       detail = '<div class="muted sm">本体外新词；接受后进入监测语义层。</div>';
     }
     const examples = (x.examples || []).slice(0, 3).map((e) => `<div class="xs muted">· ${esc(e)}</div>`).join('');
-    return `<div class="evo-card"><div class="row"><span class="evo-kind ${k}">${EVO_LABEL[k] || k}</span><b>${esc(x.term)}</b><span class="sp"></span><span class="pill">分 ${x.score}</span><span class="muted xs">${x.evidence_count} 条证据</span></div>
+    return `<div class="evo-card"><div class="row"><span class="evo-kind ${k}">${EVO_LABEL[k] || k}</span><b>${esc(x.term)}</b>${a ? '<span class="pill acc">Agent 已补全</span>' : ''}<span class="sp"></span><span class="pill">分 ${x.score}</span><span class="muted xs">${x.evidence_count} 条证据</span></div>
       ${detail}${examples ? `<div style="margin-top:4px">${examples}</div>` : ''}
-      ${x.status === 'candidate' ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-mon-onto-decide="${esc(x.id)}|accepted">接受</button><button class="btn sm ghost" data-mon-onto-decide="${esc(x.id)}|rejected">驳回</button></div>` : `<div class="muted xs" style="margin-top:6px">${x.status === 'accepted' ? '已接受' : '已驳回'}${x.note ? ' · ' + esc(x.note) : ''}</div>`}</div>`;
+      ${x.status === 'candidate' ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-mon-onto-decide="${esc(x.id)}|accepted">接受入图</button><button class="btn sm ghost" data-mon-onto-decide="${esc(x.id)}|rejected">驳回</button></div>` : `<div class="muted xs" style="margin-top:6px">${x.status === 'accepted' ? '已入图' : '已驳回'}${x.note ? ' · ' + esc(x.note) : ''}</div>`}</div>`;
   }
 
   async function monCognition(chains) {
@@ -1118,7 +1135,8 @@
       if (d.monEvRebuild) { toast('正在重建证据簇…'); t.disabled = true; const r = await api('/monitor/evidence/rebuild', {}); toast(`证据重建：${r.clusters} 簇 / ${r.conflicts} 争议`); return render(); }
       if (d.monHypBuild) { toast('正在从因果链生成假设…'); t.disabled = true; const r = await api('/monitor/hypotheses/build', {}); toast(`生成 ${r.hypotheses} 条假设`); return render(); }
       if (d.monHypCheck) { toast('正在检查假设…'); t.disabled = true; const id = d.monHypCheck === '1' ? null : d.monHypCheck; const r = await api('/monitor/hypotheses/check', { id }); toast(`检查 ${r.checked} 条假设`); return render(); }
-      if (d.monOntoBuild) { toast('正在发现新候选…'); t.disabled = true; const r = await api('/monitor/ontology/candidates/build', {}); const p = r.proposals || {}; const n = (r.terms && r.terms.candidates || 0) + ['entities', 'relations', 'nodes', 'trends'].reduce((a, k) => a + (p[k] || 0), 0); toast(`发现 ${n} 个候选`); return render(); }
+      if (d.monOntoBuild) { toast('正在发现新候选…'); t.disabled = true; const r = await api('/monitor/ontology/candidates/build', {}); const p = r.proposals || {}; const n = (r.terms && r.terms.candidates || 0) + ['entities', 'relations', 'nodes', 'trends'].reduce((a, k) => a + (p[k] || 0), 0); toast(`发现 ${n} 个候选；可点“Agent 补全”生成定义/上下游`); return render(); }
+      if (d.monOntoAgent) { toast('Agent 正在补全定义、上下游和关系…'); t.disabled = true; const r = await api('/monitor/ontology/agent/build', {}); toast(r.skipped ? `Agent 跳过：${r.skipped}` : `Agent 补全：节点 ${r.nodes || 0} · 实体 ${r.entities || 0} · 关系 ${r.relations || 0} · 自动入图 ${r.auto || 0}`); return render(); }
       if (d.monAlignRebuild) { toast('正在对齐路线图…'); t.disabled = true; const r = await api('/monitor/alignment/rebuild', {}); toast(`对齐完成：${r.projects} 个项目`); return render(); }
       if (d.monOntoDecide) {
         const [id, status] = d.monOntoDecide.split('|');
@@ -1231,7 +1249,7 @@
   S.view = VIEWS[hview] ? hview : 'events';
   if (S.view === 'monitor') {
     if (htab && MON_TABS.some(([k]) => k === htab)) S.mon.tab = htab;
-    if (S.mon.tab === 'evolution' && (hsub === 'proposals' || hsub === 'alignment')) S.mon.evo = hsub;
+    if (S.mon.tab === 'evolution' && (hsub === 'proposals' || hsub === 'graph' || hsub === 'alignment')) S.mon.evo = hsub;
   }
   render();
 })();

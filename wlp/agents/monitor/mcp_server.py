@@ -12,7 +12,7 @@ from functools import wraps
 
 from wlp.util import DB_PATH
 from .query import MonitorReader
-from . import ask as ASK, assets as ASSETS, auth, alignment as ALIGN, coverage as COV, evolution as ONTO, hypothesis as HYP, semantic as SEM
+from . import ask as ASK, assets as ASSETS, auth, alignment as ALIGN, coverage as COV, evolution as ONTO, hypothesis as HYP, ontology_agent as OAGENT, semantic as SEM
 from .gateway import Gateway
 
 
@@ -180,6 +180,15 @@ def register(mcp):
         con = auth.connect(DB_PATH)
         try:
             return _j(dict(rows=ALIGN.list_all(con, status=status, chain=chain, limit=limit), summary=ALIGN.summary(con)))
+        finally:
+            con.close()
+
+    @mcp.tool()
+    def get_ontology_graph(status: str = 'accepted', limit: int = 200) -> str:
+        """本体演化图：Agent 补全的节点定义、上下游和实体关系边（accepted/proposed/all）。"""
+        con = auth.connect(DB_PATH)
+        try:
+            return _j(OAGENT.graph(con, status=status, limit=limit))
         finally:
             con.close()
 

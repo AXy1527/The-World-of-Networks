@@ -354,6 +354,12 @@ class App:
             dict(key='monitor', name='AI 态势监测智能体', reads='平台本体（链、链节点、产业节点、企业）作为关注点 · 全网检索', writes='监测动态库（数据底座 monitor_*：动态、归链、分类、因果链、简报）；不写中枢事件',
                  memory=dict(items=cnt('SELECT COUNT(*) FROM monitor_item'), causal=cnt('SELECT COUNT(*) FROM monitor_causal'), briefs=cnt('SELECT COUNT(*) FROM monitor_brief')),
                  code='wlp/agents/monitor/'),
+            dict(key='ontology_agent', name='本体演化 Agent', reads='监测动态库 · 链节点清单 · 企业库',
+                 writes='本体演化提案（monitor_ontology_proposal）与演化图边（monitor_ontology_edge）；不改核心本体',
+                 memory=dict(proposals=cnt("SELECT COUNT(*) FROM monitor_ontology_proposal WHERE payload_json LIKE '%\"agent\"%'"),
+                             edges=cnt('SELECT COUNT(*) FROM monitor_ontology_edge'),
+                             accepted=cnt("SELECT COUNT(*) FROM monitor_ontology_edge WHERE status='accepted'")),
+                 code='wlp/agents/monitor/ontology_agent.py'),
             dict(key='workflow', name='工作流', reads='各智能体产物的编号', writes='不写中枢（只编排）', memory=dict(), count=cnt("SELECT COUNT(*) FROM ag_task WHERE agent='workflow'"), code='wlp/agents/workflow.py'),
             dict(key='brief', name='报告 / 解读智能体', reads='推演结果 · 事件 · 方案', writes='不写中枢（只读）', memory=dict(), code='wlp/agents/brief.py · wlp/agents/swarm/agents.py'),
         ]

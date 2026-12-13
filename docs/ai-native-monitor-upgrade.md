@@ -78,7 +78,7 @@
 | 计算处理层 | 检索/抓取/去重、规则链接、LLM 分类、因果/简报合成、哈希向量 |
 | 开发层 | `wlp/agents/monitor`、Prompt/模型版本、资产构建器 |
 | 服务层 | OAG API、MCP 19 工具、Ask、模型网关、Agent 运行记录 |
-| 应用层 | AI 态势页 10 个标签、研究助手、链/事件简报、订阅预警、平台成效、路线图对齐 |
+| 应用层 | AI 态势页 11 个标签、研究助手、链/事件简报、订阅预警、平台成效、本体演化图、路线图对齐 |
 | 治理层 | 产业链本体、语义层、指标口径、引用校验、证据/争议、假设账本、本体演化提案 |
 | 安全运营 | Basic/Bearer、Key/Scope、限流、审计、提示注入约束 |
 
@@ -265,6 +265,46 @@
 - 零资讯项目本身就是盲区线索：可能是项目太早期，也可能是检索没覆盖；
 - 这是问题 6 的落点：**本体演化关心“词/实体/关系/环节/技术”，路线图对齐关心“项目—资讯”对照**，两者互补但不混在一起。
 
+### 7.6 本体演化 Agent：定义和上下游不再由人补
+
+**问题**：候选只给出“新节点名字”，但定义、类别、上游/下游位置靠人写，既慢又不可扩展。
+
+**Agent 设计**（`wlp/agents/monitor/ontology_agent.py`）：
+
+- 输入：候选节点名 + 证据动态 + 所在链的现有节点清单（key、名称、类别、序号）；
+- 输出：定义（80–160 字）、类别、别名、上游节点、下游节点、置信度、理由；
+- 硬约束：**上下游 key 只能从该链现有节点清单里选**，模型不能发明节点；返回后逐项校验；
+- 结果写回提案 `payload.agent`，同时写入 `monitor_ontology_edge`（状态 `proposed`）；
+- 没有足够上下文就不补全，不编造。
+
+**入图规则**：
+
+| 状态 | 含义 | 谁触发 |
+|---|---|---|
+| `proposed` | Agent 已补全，进入演化图待确认 | Agent 自动 |
+| `accepted` | 人工接受，或置信度 ≥0.9 且证据 ≥2 自动接受 | 人 / Agent |
+| `rejected` | 人工驳回，边保留但标记拒绝 | 人 |
+
+- 已接受/驳回的边不会被每日重建覆盖；
+- 平台核心本体、`identity`、`world_version` 均不改；
+- 每日采集后自动运行，默认每次最多 8 个节点、5 个实体、8 条关系（`config/monitor.yaml` 可调）。
+
+**页面**：本体演化 →「演化图谱」可以看到 Agent 补全的关系边（起点 → 关系 → 终点）、置信度和入图状态；节点卡片直接显示定义、类别、上下游。
+
+### 7.7 和旧态势感知的“关系发现”有什么区别
+
+| 维度 | 旧态势感知（Graphiti + 关系本体） | 现在的本体演化 Agent |
+|---|---|---|
+| 实际形态 | 固定工作流，不是多智能体集群；关系抽取是单次 LLM + YAML 约束 | 单 Agent 带上下文约束执行，输出候选图边 |
+| 抽取对象 | 企业-企业（投资/合作/供应等）、企业-产品、事件-事件 | **链节点上下游**、企业关系规范化、实体与节点挂接 |
+| 产品/节点上下游 | **没有实现**：节点关系表只有表头，0 条上下游边 | Agent 为新链节点补全上游/下游，并写入演化图 |
+| 关系目录 | YAML 里人工维护 active 类型；未知关系进 Markdown 证据库 | 关系类型固定枚举（供应/合作/投资/竞争/子公司/其他），Agent 归类并给置信度 |
+| 入图方式 | active 关系自动进 Neo4j 资讯图；候选关系需人工改 YAML 才 active | Agent 边先以 `proposed` 进监测演化图；人工接受或高置信度自动变 `accepted` |
+| 人工动作 | 改 YAML 文件发布，没有审核 API | 页面一键接受/驳回；高置信度自动入图，人只处理异常 |
+| 作用域 | Neo4j 资讯事件图 | 监测语义层/演化图，供检索与 Ask 使用；不写核心本体 |
+
+一句话：旧系统发现的是**资讯里的企业关系**，且产品/节点上下游是空的；现在我们让 Agent 补的是**本体缺的节点定义和上下游关系**，并把它做成可审阅、可自动入图的演化图，而不是再去新闻里抽一遍企业关系。
+
 ## 8. 价值总结
 
 | 角色 | 没有认知层 | 有认知层 |
@@ -279,7 +319,7 @@
 1. **覆盖**：2,745 个对象有监测状态，1,666 个盲区被显式暴露，而不是隐藏；
 2. **证据**：10,648 条 claim 支撑 20 个数字争议，避免“转载当共识”；
 3. **假设**：6 条因果链变成可验证假设，置信度会随新证据变化；
-4. **本体**：117 个全谱演化提案（实体 30、关系 27、节点 30、趋势 30），人工接受即进入语义层；
+4. **本体**：117 个全谱演化提案（实体 30、关系 27、节点 30、趋势 30）；Agent 补全定义/上下游，接受后进入语义层与演化图；
 5. **对齐**：1,006 个路线图项目全部有状态，11 个活跃、983 个零资讯，项目盲区一目了然。
 
 ## 9. 接口与代码
@@ -295,6 +335,7 @@
 - `GET /api/oag/v1/evidence/conflicts`
 - `GET /api/oag/v1/hypotheses`
 - `GET /api/oag/v1/ontology/candidates?kind=term|entity|relation|node|trend`
+- `GET /api/oag/v1/ontology/graph?status=accepted|proposed|all`
 - `GET /api/oag/v1/alignment?status=&chain=`
 - `GET /api/oag/v1/impact`
 
@@ -304,11 +345,13 @@
 - `/api/monitor/evidence/clusters`、`/evidence/conflicts`、`/evidence/rebuild`
 - `/api/monitor/hypotheses`、`/hypotheses/build`、`/hypotheses/check`
 - `/api/monitor/ontology/candidates`（合并五类，返回 `summary` 按类型/状态计数）、`/candidates/build`、`/candidates/{id}/decide`
+- `/api/monitor/ontology/agent/build`（Agent 补全定义/上下游/规范化关系）
+- `/api/monitor/ontology/graph`（演化图节点与边）
 - `/api/monitor/alignment`、`/alignment/rebuild`
 
 ### MCP
 
-19 个工具，新增：
+20 个工具，新增：
 
 - `ask_industry_situation`
 - `get_semantic_context`
@@ -317,6 +360,7 @@
 - `list_causal_hypotheses`
 - `list_ontology_candidates`
 - `list_route_alignment`
+- `get_ontology_graph`
 
 ### 代码
 
@@ -351,9 +395,10 @@ wlp/agents/monitor/
 10. 态势认知
 11. 采集运行
 
-「本体演化」是这轮新增的一级展示页，包含两个子页：
+「本体演化」是这轮新增的一级展示页，包含三个子页：
 
-- **演化提案**：五类候选（术语/实体/关系/节点/趋势）、待审/已接受/已驳回、证据条数与原文引句；顶部是“监测语料 → 候选发现 → 证据核验 → 人工审核 → 语义层”的演化流水线。
+- **演化提案**：五类候选（术语/实体/关系/节点/趋势）、待审/已接受/已驳回、证据条数与原文引句；节点卡直接显示 Agent 补全的定义、类别、上下游；顶部是“监测语料 → 候选发现 → 证据核验 → 人工审核 → 语义层”的演化流水线。
+- **演化图谱**：Agent 补全的关系边（起点 → 关系 → 终点）、置信度、`待确认/已入图` 状态；支持“Agent 补全”按钮。
 - **路线图对齐**：1,006 个项目的活跃/安静/零资讯状态、状态分布条、链上活跃度、项目明细。
 
 「态势认知」保留三个子页：
@@ -377,11 +422,12 @@ wlp/agents/monitor/
 
 - 服务器 `/opt/world-of-networks`；
 - 容器 `world-platform`、`world-monitor`、`world-mcp`；
-- 迁移前备份：`data/backups/20261213-pre-ontology/`（schema v4 前）；
+- 迁移前备份：`data/backups/20261213-pre-ontology/`（schema v4 前）、`data/backups/20261213-pre-agent-graph/`（schema v5 前）；
 - Schema v4 新增 `monitor_ontology_proposal`、`monitor_project_alignment`；
-- 每日调度：06:10 采集、07:30 日报；采集后重建语义/资产/覆盖/证据/本体候选/全谱提案/路线图对齐，检查假设与订阅；
+- Schema v5 新增 `monitor_ontology_edge`（Agent 补全的节点上下游/实体关系边）；
+- 每日调度：06:10 采集、07:30 日报；采集后重建语义/资产/覆盖/证据/本体候选/全谱提案，运行本体演化 Agent，再重建路线图对齐，检查假设与订阅；
 - CLI：`monitor bootstrap / coverage / evidence / ontology / evolution / alignment / hypotheses / cognition`；
-- 测试：`tests/test_monitor.py` 29/29，`tests/test_platform.py` 34/34；
+- 测试：`tests/test_monitor.py` 30/30，`tests/test_platform.py` 34/34；
 - 页面：10 个标签页、态势认知五个子页；接口与静态资源已验证。
 - 镜像优化：`data/` 不再打入镜像（运行时走 bind mount），构建上下文从 468MB 降到代码体积。
 
@@ -392,6 +438,7 @@ wlp/agents/monitor/
 - claim 抽取是规则+正则，复杂数字关系需要模型增强；
 - 假设验证依赖 LLM 判断，需人工复核；
 - 本体候选以规则/统计发现为主（正则、词频、共现、时间窗口），会有噪声，需人工接受/驳回；
+- Agent 补全的定义/上下游依赖 LLM 判断，可能与产业实际有偏差；它只能引用该链现有节点 key，但“上游/下游是否成立”仍需人工或后续证据校验；
 - 关系提案要求至少 2 条证据，但仍可能把句子片段当实体，UI 会展示原文引句供核对；
 - 路线图对齐基于项目名 token，名称过于泛化的项目会多匹配，需结合“高影响”与原文判断；
 - 本体候选只进入语义层，不直接改平台核心本体；

@@ -75,6 +75,10 @@ def main():
     p.add_argument('--db', default=None)
     p = msub.add_parser('alignment')
     p.add_argument('--db', default=None)
+    p = msub.add_parser('ontology-agent')
+    p.add_argument('--db', default=None); p.add_argument('--max-nodes', type=int, default=None)
+    p.add_argument('--max-relations', type=int, default=None); p.add_argument('--max-entities', type=int, default=None)
+    p.add_argument('--auto-accept', type=float, default=None); p.add_argument('--force', action='store_true')
 
     a = ap.parse_args()
     if a.cmd == 'monitor':
@@ -205,18 +209,31 @@ def main():
             print(json.dumps(out, ensure_ascii=False, indent=1))
         elif a.mcmd == 'cognition':
             from wlp.hub.store import connect
-            from wlp.agents.monitor import coverage, evidence, evolution, hypothesis, ontology_evolution, alignment
+            from wlp.agents.monitor import coverage, evidence, evolution, hypothesis, ontology_evolution, ontology_agent, alignment
             from wlp.agents.monitor.gateway import Gateway
             con = connect(db); llm = None if a.no_llm else Gateway(con)
             out = dict(coverage=coverage.build(con), evidence=evidence.build(con), ontology=evolution.build(con),
-                       ontology_proposals=ontology_evolution.build(con), alignment=alignment.build(con),
+                       ontology_proposals=ontology_evolution.build(con),
+                       ontology_agent=ontology_agent.run(con, llm), alignment=alignment.build(con),
                        hypotheses=hypothesis.build(con, llm), checks=hypothesis.check(con, llm))
             print(json.dumps(out, ensure_ascii=False, indent=1))
         elif a.mcmd == 'evolution':
             from wlp.hub.store import connect
-            from wlp.agents.monitor import evolution, ontology_evolution
+            from wlp.agents.monitor import evolution, ontology_evolution, ontology_agent
+            from wlp.agents.monitor.gateway import Gateway
+            con = connect(db); llm = Gateway(con)
+            out = dict(terms=evolution.build(con), proposals=ontology_evolution.build(con),
+                       agent=ontology_agent.run(con, llm))
+            print(json.dumps(out, ensure_ascii=False, indent=1))
+        elif a.mcmd == 'ontology-agent':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import ontology_agent
+            from wlp.agents.monitor.gateway import Gateway
             con = connect(db)
-            print(json.dumps(dict(terms=evolution.build(con), proposals=ontology_evolution.build(con)), ensure_ascii=False, indent=1))
+            print(json.dumps(ontology_agent.run(con, Gateway(con), max_nodes=a.max_nodes,
+                                                max_relations=a.max_relations, max_entities=a.max_entities,
+                                                auto_accept=a.auto_accept, force=a.force),
+                             ensure_ascii=False, indent=1))
         elif a.mcmd == 'alignment':
             from wlp.hub.store import connect
             from wlp.agents.monitor import alignment

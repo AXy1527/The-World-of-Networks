@@ -78,6 +78,25 @@ class StubLLM:
             model='stub', cached=False)
 
 
+class CuratorStub:
+    available = True
+    def chat(self, purpose, messages, json_mode=False, max_tokens=None, tier=None):
+        user = messages[-1]['content']
+        if '规范化一条企业关系' in user:
+            return dict(data=dict(from_name='新芯智造科技有限公司', to_name='云岭电子', relation='合作',
+                                  direction='from_to', confidence=0.95, rationale='stub'),
+                        model='stub', cached=False)
+        if '为新实体候选' in user:
+            return dict(data=dict(definition='某光芯片科技有限公司，聚焦光子集成芯片。', entity_type='企业',
+                                  main_products=['光子芯片'], suggested_node='C001-N00',
+                                  confidence=0.9, rationale='stub'), model='stub', cached=False)
+        return dict(data=dict(definition='光子芯片是面向光互连的集成芯片环节，处于产业链中游。', category='中游',
+                              aliases=['光子集成芯片'],
+                              upstream=[dict(key='C001-N00', reason='封装基板是其承载环节')],
+                              downstream=[dict(key='C001-N09', reason='封测服务承接其封装需求')],
+                              confidence=0.95, rationale='stub'), model='stub', cached=False)
+
+
 class FakeClient:
     provider = 'deepseek'
     def search(self, query, limit=6, since=None, default_date=None):
@@ -424,6 +443,43 @@ def test_ontology_proposals():
     assert {'items', 'entities', 'relations', 'nodes', 'trends'} <= set(r), r
 
 
+@case('本体演化 Agent：定义 / 上下游 / 入图')
+def test_ontology_agent():
+    from wlp.agents.monitor import ontology_evolution as oe, ontology_agent as oa
+    items = [dict(r) for r in CON.execute("SELECT id,title,excerpt,source_domain FROM monitor_item WHERE id LIKE 'T-OE%'")]
+    for x in items:
+        x['summary'] = x['excerpt']
+    assert len(items) == 5, items
+    oe.build_nodes(CON, items)
+    oe.build_entities(CON, items)
+    oe.build_relations(CON, items)
+    CON.commit()
+    node = CON.execute("SELECT * FROM monitor_ontology_proposal WHERE kind='node' AND subject='光子芯片' AND status='candidate'").fetchone()
+    assert node, 'node candidate missing'
+    payload = json.loads(node['payload_json'])
+    payload['suggested_node'] = 'C001-N00'
+    CON.execute('UPDATE monitor_ontology_proposal SET payload_json=? WHERE id=?', (json.dumps(payload), node['id']))
+    CON.commit()
+    r = oa.run(CON, CuratorStub(), max_nodes=5, max_entities=5, max_relations=5, auto_accept=0.99)
+    assert r['nodes'] >= 1 and r['relations'] >= 1, r
+    row = dict(CON.execute('SELECT * FROM monitor_ontology_proposal WHERE id=?', (node['id'],)).fetchone())
+    agent = json.loads(row['payload_json'])['agent']
+    assert agent['definition'].startswith('光子芯片') and agent['upstream'], agent
+    assert agent['upstream'][0]['key'] == 'C001-N00', agent
+    edges = CON.execute("SELECT * FROM monitor_ontology_edge WHERE proposal_id=? AND status='proposed'", (node['id'],)).fetchall()
+    assert len(edges) >= 2, [dict(e) for e in edges]
+    g = oa.graph(CON, status='proposed')
+    assert any(e['proposal_id'] == node['id'] for e in g['edges']), g['summary']
+    oe.decide(CON, node['id'], 'accepted')
+    assert CON.execute("SELECT 1 FROM monitor_ontology_edge WHERE proposal_id=? AND status='accepted'", (node['id'],)).fetchone()
+    # 高置信度自动入图
+    r2 = oa.run(CON, CuratorStub(), max_nodes=0, max_entities=0, max_relations=5,
+                auto_accept=0.9, force=True)
+    assert r2['relations'] >= 1 and r2['auto'] >= 1, r2
+    rel = CON.execute("SELECT status FROM monitor_ontology_proposal WHERE kind='relation' AND score>0 ORDER BY score DESC LIMIT 1").fetchone()
+    assert rel and rel['status'] == 'accepted', rel
+
+
 @case('路线图-资讯对齐')
 def test_alignment():
     from datetime import date
@@ -460,6 +516,8 @@ def test_cognition_api():
     assert o['summary']['total']['all'] >= 1, o['summary']
     a = app.route('GET', '/api/monitor/alignment', {'limit': ['5']}, {}, basic_ok=True)
     assert a['count'] >= 1 and a['summary']['total'] >= 1000, a.get('summary')
+    g = app.route('GET', '/api/monitor/ontology/graph', {'status': ['accepted'], 'limit': ['50']}, {}, basic_ok=True)
+    assert g['summary']['edges'] >= 1 and any(e['status'] == 'accepted' for e in g['edges']), g['summary']
 
 
 @case('不改平台 identity / world_version')
@@ -490,7 +548,7 @@ def test_mcp():
     import asyncio
     mcp = mcp_server.create_server()
     tools = asyncio.run(mcp.list_tools())
-    assert len(tools) == 19, [t.name for t in tools]
+    assert len(tools) == 20, [t.name for t in tools]
 
 
 def main():

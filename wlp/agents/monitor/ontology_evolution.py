@@ -141,6 +141,15 @@ def _suggest_node(con, term: str):
 
 
 def _proposal(con, pid, kind, title, subject, payload, evidence, score):
+    # 候选每天重建，但 Agent 已补全的定义/上下游要保留
+    row = con.execute('SELECT payload_json FROM monitor_ontology_proposal WHERE id=?', (pid,)).fetchone()
+    if row:
+        try:
+            old = json.loads(row['payload_json'] or '{}')
+            if isinstance(old.get('agent'), dict):
+                payload = dict(payload, agent=old['agent'])
+        except Exception:
+            pass
     # 已审阅（accepted/rejected）的提案不被重建覆盖，保留人工结论
     con.execute('''INSERT INTO monitor_ontology_proposal(id,kind,title,subject,payload_json,evidence_json,
                      score,status,created_at,reviewed_at,note)
@@ -344,5 +353,8 @@ def decide(con, pid: str, status: str, note='') -> dict:
         con.execute('''INSERT OR REPLACE INTO monitor_semantic_term(term,kind,target_type,target_id,weight,source,version)
                        VALUES(?,?,?,?,?,?,?)''',
                     (r['subject'], 'discovered', target_type, r['subject'], 0.6, 'ontology_evolution', 'evolution_v2'))
+    # 提案被接受/驳回时，同步它产生的图边；已审阅的边不被后续 Agent 重建覆盖
+    con.execute('UPDATE monitor_ontology_edge SET status=?, reviewed_at=?, note=? WHERE proposal_id=?',
+                (status, _now(), note[:200], pid))
     con.commit()
     return dict(id=pid, status=status, kind=r['kind'], title=r['title'])

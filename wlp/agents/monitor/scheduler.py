@@ -62,7 +62,7 @@ def trigger(mode: str = 'daily', budget: int | None = None, kind: str = 'collect
             from wlp.agents.llm import Client
             llm = Client(con)
             if kind == 'collect':
-                from . import collect, semantic, assets, subscriptions, coverage, evidence, evolution, hypothesis, ontology_evolution, alignment
+                from . import collect, semantic, assets, subscriptions, coverage, evidence, evolution, hypothesis, ontology_evolution, ontology_agent, alignment
                 collect.run(mode=mode, budget=budget, trigger=trigger_name, llm=llm)
                 semantic.build(con)
                 assets.build(con)
@@ -70,6 +70,11 @@ def trigger(mode: str = 'daily', budget: int | None = None, kind: str = 'collect
                 evidence.build(con)
                 evolution.build(con)
                 ontology_evolution.build(con)
+                try:
+                    ontology_agent.run(con, llm)
+                except Exception:
+                    import traceback
+                    traceback.print_exc()
                 alignment.build(con)
                 hypothesis.check(con, llm)
                 subscriptions.check(con)

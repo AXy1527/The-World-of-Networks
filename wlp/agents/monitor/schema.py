@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS monitor_chain_daily (
 CREATE TABLE IF NOT EXISTS monitor_meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 DDL_V2 = """
 -- ---------------- 语义层：术语、指标口径、版本
@@ -298,6 +298,23 @@ CREATE TABLE IF NOT EXISTS monitor_project_alignment (
 CREATE INDEX IF NOT EXISTS ix_malign_chain ON monitor_project_alignment(chain, status);
 """
 
+DDL_V5 = """
+-- ---------------- 本体演化图：Agent 补全的节点定义与上下游/实体关系边
+CREATE TABLE IF NOT EXISTS monitor_ontology_edge (
+  id TEXT PRIMARY KEY,
+  from_type TEXT, from_id TEXT, from_name TEXT,
+  to_type TEXT, to_id TEXT, to_name TEXT,
+  relation TEXT,
+  source TEXT, proposal_id TEXT,
+  confidence REAL, evidence_json TEXT,
+  status TEXT, created_at TEXT, reviewed_at TEXT, note TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_oedge_status ON monitor_ontology_edge(status, relation);
+CREATE INDEX IF NOT EXISTS ix_oedge_proposal ON monitor_ontology_edge(proposal_id, status);
+CREATE INDEX IF NOT EXISTS ix_oedge_from ON monitor_ontology_edge(from_id);
+CREATE INDEX IF NOT EXISTS ix_oedge_to ON monitor_ontology_edge(to_id);
+"""
+
 
 def _columns(con: sqlite3.Connection, table: str) -> set[str]:
     return {r[1] for r in con.execute(f'PRAGMA table_info({table})')}
@@ -366,6 +383,8 @@ def ensure(con: sqlite3.Connection) -> str:
             con.executescript(DDL_V3)
         if version < 4:
             con.executescript(DDL_V4)
+        if version < 5:
+            con.executescript(DDL_V5)
         add_column_if_missing(con, 'monitor_item', 'date_estimated', 'INTEGER DEFAULT 0')
         meta_set(con, 'monitor_schema_version', SCHEMA_VERSION)
         con.commit()
@@ -374,6 +393,7 @@ def ensure(con: sqlite3.Connection) -> str:
     con.executescript(DDL_V2)
     con.executescript(DDL_V3)
     con.executescript(DDL_V4)
+    con.executescript(DDL_V5)
     add_column_if_missing(con, 'monitor_item', 'date_estimated', 'INTEGER DEFAULT 0')
     mode = _try_fts(con)
     _triggers(con, mode)

@@ -84,6 +84,17 @@ classification:
   impact_min: 1
   impact_max: 10
 
+ontology_agent:
+  # 本体演化 Agent：给新节点补定义/上下游，给实体/关系做规范化
+  enabled: true
+  max_nodes_per_run: 8
+  max_relations_per_run: 8
+  max_entities_per_run: 5
+  max_context_nodes: 50
+  # Agent 置信度 ≥ 阈值且证据 ≥ min_evidence 时自动接受（进入演化图/语义层）
+  auto_accept: 0.9
+  min_evidence: 2
+
 synthesis:
   causal_per_day: 3
   causal_per_week: 10
