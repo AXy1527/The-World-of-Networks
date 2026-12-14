@@ -1178,10 +1178,27 @@
         <div class="card" style="margin-top:14px"><h3>覆盖盲区清单<small>按状态和得分排序</small><span class="r"><button class="btn sm" data-mon-cov-rebuild="1">重建覆盖</button></span></h3><div class="scroll" style="max-height:560px"><table><thead><tr><th>状态</th><th>类型</th><th>对象</th><th class="num">动态</th><th class="num">独立来源</th><th class="num">得分</th><th>最近动态</th></tr></thead>${rows || '<tr><td class="empty">还没有覆盖数据</td></tr>'}</table></div></div>`;
     } else if (M.cog === 'evidence') {
       const [c, cl] = await Promise.all([api('/monitor/evidence/conflicts?limit=50'), api('/monitor/evidence/clusters?limit=30')]);
-      const cards = (c.rows || []).map((x) => `<div class="card mon-causal"><h3>${esc(x.summary)}<small>${esc(x.severity)} · ${esc(x.status)}</small></h3><div class="muted xs">${(x.claims || []).map((cl) => `${esc(cl.value_text)} · ${esc(cl.item_id)} · ${esc(cl.published_date || '')}`).join('；')}</div></div>`).join('');
+      const sev = (s) => s === 'high' ? '<span class="pill neg">高</span>' : '<span class="pill warn">中</span>';
+      const cards = (c.rows || []).map((x) => {
+        const claims = x.claims || [];
+        const claimRows = claims.map((cl) => {
+          const it = cl.item || {};
+          const src = [it.source_domain || it.source, it.published_date].filter(Boolean).join(' · ');
+          return `<div class="conf-claim">
+            <div class="row"><b class="conf-value">${esc(cl.value_text)}</b><span class="pill">${esc(cl.metric || x.metric)} · ${esc(cl.period || x.period)}</span><span class="sp"></span><span class="muted xs">${esc(src)}</span></div>
+            <div class="conf-title"><a data-mon-item="${esc(cl.item_id)}">${esc(it.title || cl.item_id)}</a></div>
+            ${cl.quote ? `<div class="conf-quote">“${esc(cl.quote)}”</div>` : ''}
+            <div class="row muted xs" style="margin-top:3px">${it.cluster_id ? `<span class="mono">${esc(it.cluster_id)}</span>` : ''}${it.impact != null ? `<span>影响力 ${it.impact}</span>` : ''}${it.cluster_summary ? `<span>同源簇：${esc(it.cluster_summary).slice(0, 50)}</span>` : ''}</div>
+          </div>`;
+        }).join('');
+        return `<div class="card conf-card"><h3>${esc(x.subject)} · ${esc(x.metric)}<small>${esc(x.period || '')} · ${sev(x.severity)} · ${x.status === 'open' ? '待核实' : esc(x.status)}</small></h3>
+          <div class="muted sm">同一主体 / 指标 / 单位 / 期间出现不同数值，共 ${x.item_count || claims.length} 条资讯；点标题可打开原文详情。</div>
+          <div class="conf-list">${claimRows || '<div class="empty">暂无明细</div>'}</div></div>`;
+      }).join('');
+      const clusterRows = (cl.rows || []).map((x) => `<tr><td><b>${esc(x.summary)}</b><div class="muted xs">${esc(x.id)}</div></td><td class="num tn">${x.item_count}</td><td class="num tn">${x.independent_sources}</td><td>${(x.members || []).slice(0, 3).map((m) => `<div class="xs"><a data-mon-item="${esc(m.id)}">${esc(m.title || m.id)}</a><span class="muted"> · ${esc(m.source_domain || m.source || '')}</span></div>`).join('') || '<span class="muted xs">—</span>'}</td><td class="muted xs">${esc(x.last_seen || '')}</td></tr>`).join('');
       body = `<div class="row" style="margin-bottom:12px"><span class="muted sm">数字冲突来自同一主体/指标/单位/期间的不同说法；不是事实裁定，是待核实线索。</span><span class="sp"></span><button class="btn sm" data-mon-ev-rebuild="1">重建证据簇</button></div>
         <div class="split"><div class="stack"><div class="card"><h3>数字争议<small>${c.rows ? c.rows.length : 0}</small></h3>${cards || '<div class="empty">没有检测到明显数字冲突</div>'}</div></div>
-        <div class="stack"><div class="card"><h3>转载/同源簇<small>${cl.rows ? cl.rows.length : 0}</small></h3><table><thead><tr><th>内容簇</th><th class="num">条数</th><th class="num">独立来源</th><th>最近</th></tr></thead>${(cl.rows || []).map((x) => `<tr><td>${esc(x.summary)}<div class="muted xs">${esc(x.id)}</div></td><td class="num tn">${x.item_count}</td><td class="num tn">${x.independent_sources}</td><td class="muted xs">${esc(x.last_seen || '')}</td></tr>`).join('') || '<tr><td class="empty">暂无</td></tr>'}</table></div></div></div>`;
+        <div class="stack"><div class="card"><h3>转载/同源簇<small>${cl.rows ? cl.rows.length : 0}</small></h3><table><thead><tr><th>内容簇</th><th class="num">条数</th><th class="num">独立来源</th><th>代表资讯</th><th>最近</th></tr></thead>${clusterRows || '<tr><td class="empty">暂无</td></tr>'}</table></div></div></div>`;
     } else if (M.cog === 'hypotheses') {
       const d = await api('/monitor/hypotheses?limit=50');
       const cards = (d.rows || []).map((h) => `<div class="card mon-causal"><h3>${esc(h.title)}<small>${esc(h.status)} · 置信度 ${h.confidence}</small></h3><p class="ink2">${esc(h.thesis)}</p>
@@ -1513,6 +1530,7 @@
       if (/^\d+$/.test(hchain)) S.mon.evoSelChain = +hchain;
       else S.mon.evoSel = hchain;
     }
+    if (S.mon.tab === 'cognition' && ['coverage', 'evidence', 'hypotheses'].includes(hsub)) S.mon.cog = hsub;
   }
   render();
 })();

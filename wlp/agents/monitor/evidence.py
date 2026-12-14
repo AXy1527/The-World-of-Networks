@@ -130,7 +130,21 @@ def build(con, days=60, claim_days=30) -> dict:
 
 
 def clusters(con, limit=50) -> list[dict]:
-    return [dict(r) for r in con.execute('SELECT * FROM monitor_evidence_cluster ORDER BY item_count DESC, independent_sources ASC LIMIT ?', (int(limit),))]
+    rows = [dict(r) for r in con.execute(
+        'SELECT * FROM monitor_evidence_cluster ORDER BY item_count DESC, independent_sources ASC LIMIT ?', (int(limit),))]
+    if rows:
+        ids = [r['id'] for r in rows]
+        marks = ','.join('?' * len(ids))
+        members = defaultdict(list)
+        for m in con.execute(f'''SELECT m.cluster_id,i.id,i.title,i.source,i.source_domain,i.published_date,m.is_primary
+                                 FROM monitor_evidence_member m JOIN monitor_item i ON i.id=m.item_id
+                                 WHERE m.cluster_id IN ({marks})
+                                 ORDER BY m.is_primary DESC, i.published_date DESC''', ids):
+            if len(members[m['cluster_id']]) < 6:
+                members[m['cluster_id']].append(dict(m))
+        for r in rows:
+            r['members'] = members.get(r['id'], [])
+    return rows
 
 
 def conflicts(con, limit=50) -> list[dict]:
@@ -141,6 +155,23 @@ def conflicts(con, limit=50) -> list[dict]:
             d['claims'] = json.loads(d.pop('claims_json') or '[]')
         except Exception:
             d['claims'] = []
+        ids = sorted({c.get('item_id') for c in d['claims'] if c.get('item_id')})
+        info = {}
+        if ids:
+            marks = ','.join('?' * len(ids))
+            for x in con.execute(f'''SELECT i.id,i.title,i.url,i.source,i.source_domain,i.published_date,i.excerpt,
+                                            c.summary,c.impact,m.cluster_id,
+                                            cl.summary AS cluster_summary, cl.independent_sources
+                                     FROM monitor_item i
+                                     LEFT JOIN monitor_classification c ON c.item_id=i.id
+                                     LEFT JOIN monitor_evidence_member m ON m.item_id=i.id
+                                     LEFT JOIN monitor_evidence_cluster cl ON cl.id=m.cluster_id
+                                     WHERE i.id IN ({marks})''', ids):
+                info[x['id']] = dict(x)
+        for c in d['claims']:
+            c['item'] = info.get(c.get('item_id'), {})
+        d['items'] = list(info.values())
+        d['item_count'] = len(info)
         rows.append(d)
     rows.sort(key=lambda x: 0 if x['severity'] == 'high' else 1)
     return rows

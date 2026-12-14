@@ -384,6 +384,14 @@ tr.gap td { color: var(--ink-3); }
 .mon-step .ref { font-family: var(--f-mono); font-size: 10.5px; background: var(--sunk); padding: 1px 5px; border-radius: 4px; color: var(--ink-2); }
 .mon-causal h3 { font-size: 16px; }
 .mon-causal p { margin: 8px 0 4px; font-size: 13px; }
+.conf-card { margin-bottom: 12px; }
+.conf-card h3 { font-size: 15px; }
+.conf-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.conf-claim { border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; background: var(--panel); }
+.conf-value { font-size: 18px; color: var(--event); font-variant-numeric: tabular-nums; }
+.conf-title { margin-top: 4px; font-size: 13px; line-height: 1.55; }
+.conf-title a { color: var(--accent); cursor: pointer; }
+.conf-quote { margin-top: 4px; font-size: 12px; color: var(--ink-2); background: var(--sunk); padding: 6px 8px; border-radius: 6px; line-height: 1.6; }
 
 /* ---------- 监测简报：数据图表 ---------- */
 .mon-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 16px 0 4px; }
