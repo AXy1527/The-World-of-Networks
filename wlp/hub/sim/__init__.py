@@ -23,9 +23,12 @@ _NETS = {}
 
 
 def net_of(W):
-    if W.version not in _NETS:
-        _NETS[W.version] = network.build(W.concepts, W.dependencies)
-    return _NETS[W.version]
+    """推演网络 = 平台已确认供应关系 + 推断供应关系（只连整块空白板块内的环节，见 inferred.py；确认子图不变）"""
+    from wlp.hub.sim import inferred
+    key = (W.version, inferred.digest())
+    if key not in _NETS:
+        _NETS[key] = network.build(W.concepts, list(W.dependencies) + inferred.load(W))
+    return _NETS[key]
 
 
 def run(W, sc: dict, subject: str | None = None) -> dict:

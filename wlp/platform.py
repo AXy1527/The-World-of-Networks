@@ -84,6 +84,22 @@ class Platform:
                 self.event_agent.reset_cache()
 
     @property
+    def project_designer(self):
+        """项目策划（wlp/hub/project.py）：链 → 节点 → 项目草案（自定义 / 大模型生成）→ 推演干预与链位势"""
+        if not hasattr(self, '_pj'):
+            from wlp.hub.project import Projects
+            self._pj = Projects(self)
+        return self._pj
+
+    @property
+    def runs(self):
+        """统一推演（wlp/hub/run.py）：起点 → 定位 → 推演 → 干预 → 报告，一个对象走完"""
+        if not hasattr(self, '_runs'):
+            from wlp.hub.run import Runs
+            self._runs = Runs(self)
+        return self._runs
+
+    @property
     def linker(self):
         return self.event_agent.linker
 

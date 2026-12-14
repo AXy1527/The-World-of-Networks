@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>推演模块重构说明 · 一个模块一条流程</title>
+<style>
+:root{--bg:#F5F4EF;--panel:#fff;--ink:#18212B;--ink2:#47525E;--ink3:#8A939D;--line:#E4E1D9;--sim:#5546A6;--simS:#ECE9F7;--ev:#B0602A;--evS:#F6EADF;--plan:#2C7756;--planS:#E3F1E9;--acc:#1E5D69;--accS:#E5EFEF;--neg:#B4432E}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 -apple-system,"PingFang SC","Noto Sans SC",sans-serif}
+main{max-width:980px;margin:0 auto;padding:48px 28px 90px}
+h1,h2,h3{font-family:"Noto Serif SC","Songti SC",serif;line-height:1.35}
+h1{font-size:30px;margin:6px 0 10px}h2{font-size:21px;margin:42px 0 12px;padding-top:18px;border-top:1px solid var(--line)}h3{font-size:16.5px;margin:22px 0 8px}
+.ey{font-size:12px;letter-spacing:.2em;color:var(--sim);font-weight:600}
+.lead{color:var(--ink2);font-size:15.5px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 22px;margin:14px 0}
+.tldr{background:var(--simS);border:0}.tldr b{color:var(--sim)}
+table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--panel);border-radius:12px;overflow:hidden;border:1px solid var(--line);margin:12px 0}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid #EEECE6;vertical-align:top}th{background:#F0EEE8;font-weight:600;color:var(--ink2);font-size:12.5px}
+code,.mono{font-family:"SF Mono",Menlo,monospace;font-size:12.5px;background:#F0EEE8;padding:1px 5px;border-radius:5px}
+.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:16px 0}
+.flow div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:13px}
+.flow b{display:block;font-family:"Noto Serif SC",serif;font-size:16px;color:var(--sim);margin-bottom:4px}
+.flow i{font-style:normal;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--sim);color:#fff;font-size:11px;margin-right:6px}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#F0EEE8}
+.pill.ev{background:var(--evS);color:var(--ev)}.pill.plan{background:var(--planS);color:var(--plan)}.pill.sim{background:var(--simS);color:var(--sim)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.note{font-size:13px;color:#6E5420;background:#F6EED9;border-radius:10px;padding:10px 14px;margin:12px 0}
+ul{padding-left:22px}li{margin:3px 0}
+.eq{font-family:"SF Mono",Menlo,monospace;background:var(--panel);border:1px dashed #CFCBC1;border-radius:10px;padding:12px 16px;font-size:13.5px;margin:10px 0}
+</style>
+</head>
+<body><main>
+<div class="ey">网链世界平台 · 推演模块 · 2026-12-09</div>
+<h1>推演模块重构：一个模块，一条流程</h1>
+<p class="lead">影响推演、多主体推演、项目策划合并为「推演工作台」。从一个事件、一个自定义冲击或一条链上的项目出发，系统先定情景和核心实体，然后让冲击沿网链逐期扩散。推演过程中可以随时在任意环节加入干扰（突发事件或项目），也可以让省内主体进场应对，最后出一份完整报告。</p>
+
+<div class="box tldr">
+<b>结论先行</b>
+<ul>
+<li><b>三个模块原本就是同一件事。</b>推演就是「网链世界在时间上怎么变」，三个模块用的是同一套传导公式，区别只在于有没有干预、干预从哪来、结果看哪一面。</li>
+<li><b>新内核只有两种干预原语：</b><code>shock</code>（在某环节某期加一份冲击）和 <code>sub</code>（从某期起提升某些依赖边的可替代度）。突发事件、态势感知的后续事件、项目投产、企业切换供应商、政府保供协调，都可以归到这两种里。</li>
+<li><b>口径不变。</b>不加干预时，新内核与原一次性引擎逐数一致（8 组情景的峰值、到达期、排序都相同），原来的结论不受影响。</li>
+<li><b>主指标改为「累计冲击」（强度 × 期数）。</b>持续性冲击下，干预主要缩短冲击持续的时间，峰值不一定下降。只看峰值会把有效干预误判成无效。</li>
+<li><b>测试：</b>单元 38 + 17 + 7（新增内核等价性 7 条），端到端 42 + 19（新增工作台 19 条），全部通过。</li>
+</ul>
+</div>
+
+<h2>一、为什么要合并：从第一性原理看</h2>
+<p>推演回答的问题只有一个：<b>某件事发生以后，网链世界接下来每一期会变成什么样？</b>这个问题由四样东西决定：</p>
+<table>
+<tr><th style="width:14%">要素</th><th>是什么</th><th style="width:34%">来自哪里</th></tr>
+<tr><td><b>世界</b></td><td>网链：产品环节是点，依赖关系是边；边上有依赖度、可替代度、时滞</td><td>iChainWorld 平台 L4 节点与供应关系（本体中枢事实区）</td></tr>
+<tr><td><b>状态</b></td><td>每个环节每一期的冲击强度（0—1 相对量）</td><td>推演内核逐期计算</td></tr>
+<tr><td><b>演化</b></td><td>本期强度超过阈值的环节，沿边把影响传给邻居，经过时滞后到达</td><td>沿用原引擎公式（未改）</td></tr>
+<tr><td><b>干预</b></td><td>在某几期改变状态（加冲击）或改变世界（改边的可替代度）</td><td>事件、用户、项目、主体</td></tr>
+</table>
+<div class="eq">传给下游的强度 = 本期强度 × 依赖度 × (1 − 可替代度) × 每跳衰减 0.78　　时滞后到达 · 多路径叠加 · 上限 1 · 低于阈值 0.08 截断</div>
+<p>按这四样东西看，原来的三个模块其实是同一次运行的三种用法：</p>
+<table>
+<tr><th>原模块</th><th>干预从哪来</th><th>看哪一面</th><th>原来的问题</th></tr>
+<tr><td><span class="pill sim">影响推演</span></td><td>无干预</td><td>网络：冲击传到哪、多强、多久</td><td>一次算完，中途不能插入任何东西</td></tr>
+<tr><td><span class="pill sim">多主体推演</span></td><td>主体每期决策产生的干预</td><td>主体：谁在哪一期出手、有没有用</td><td>另有一套 runner，要先做影响推演再「创建 → 搭环境 → 运行」五步</td></tr>
+<tr><td><span class="pill plan">项目策划</span></td><td>项目（带建设周期）</td><td>链位势：2030 能否达标</td><td>只改链评级，与冲击传导没有联动</td></tr>
+</table>
+<p>结论：只要推演内核能逐期推进、允许中途干预，三个模块就可以合并成一个。</p>
+
+<h2>二、新流程</h2>
+<div class="flow">
+<div><b><i>1</i>起点</b>事件 / 自定义冲击 / 一条链的项目</div>
+<div><b><i>2</i>定位</b>情景、锚点环节、平台节点、相关链、省内企业</div>
+<div><b><i>3</i>推演</b>冲击沿网链逐期扩散，每一期都有记录</div>
+<div><b><i>4</i>干预</b>任意环节、任意时点：加冲击或提升可替代度；主体进场</div>
+<div><b><i>5</i>报告</b>结论、传导过程、关键环节、链位势、暴露、台账、对照</div>
+</div>
+
+<h3>1 起点：三种入口，进入同一个对象</h3>
+<table>
+<tr><th style="width:18%">起点</th><th>输入</th><th>系统自动做什么</th></tr>
+<tr><td><span class="pill ev">从事件出发</span></td><td>本体中枢里的一条产业事件</td><td>走中枢函数 <code>event_to_scenario</code>：判断类型 → 用动作词定方向 → 定锚点 → 从原文抽参数；缺参数时直接在工作台补</td></tr>
+<tr><td><span class="pill sim">自定义冲击</span></td><td>任选产品环节 + 情景（6 类）+ 强度 + 持续期</td><td>经身份对照落到平台节点、相关链、省内企业</td></tr>
+<tr><td><span class="pill plan">从项目出发</span></td><td>一条产业链的项目清单（可叠加一次冲击）</td><td>项目按链内节点 → 产品环节折算成干预：建设周期结束后提升可替代度；同时给出无冲击时的项目方案基线</td></tr>
+</table>
+
+<h3>2 定位：情景与核心实体</h3>
+<p>定位卡展示六项：情景（以及事件推出情景的依据，比如动作词「停产」）、锚点环节、平台节点（B 编码）、强度与持续期、相关路线图链、冲击源环节的省内挂接企业。事件参数不全时，定位卡会展开参数面板，补齐后才能推演，补充的参数记为「假设」。</p>
+
+<h3>3 推演：冲击沿网链逐期扩散</h3>
+<ul>
+<li><b>网链扩散图：</b>按传导跳数从左到右排列，节点颜色表示本期冲击强度。可以播放，也可以拖动时间轴。边在传导时会变色，可替代度提升后变绿。默认只显示真正受影响的环节，邻近但未受影响的环节可以勾选显示。</li>
+<li><b>逐期态势：</b>全网最大冲击曲线，加上受影响最重的 6 个环节。冲击持续期用底色标出，干预用竖线标出。</li>
+<li><b>持续冲击：</b>停产 N 个月，就在冲击源上连续施加 N 期冲击，替代产能补上的部分从中扣除。原引擎只在第 0 期打一次冲击，现在按「持续」处理（参数 <code>sustain</code>）。</li>
+</ul>
+
+<h3>4 干预：推演过程中随时加入</h3>
+<table>
+<tr><th style="width:22%">干预</th><th>操作</th><th>内核原语</th></tr>
+<tr><td>突发事件</td><td>在图上点任意环节 → 选第几期、强度、持续几期</td><td><code>shock</code>；落在图外的环节会被接入图中，图随之扩展</td></tr>
+<tr><td>态势感知的后续事件</td><td>从本体事件里挑一条，在当前期注入</td><td><code>shock</code>，强度取该事件的情景参数，并记下事件引用（事件退出本体后，这次推演标为过期）</td></tr>
+<tr><td>项目 / 补链</td><td>点环节 → 选生效期、可替代度增量</td><td><code>sub</code>：进入该环节的依赖边从生效期起提升可替代度</td></tr>
+<tr><td>项目清单（项目起点）</td><td>自动</td><td><code>sub</code>：新建 18 期 / 续建 8 期 / 招引 12 期后生效（我方设定，未校准）</td></tr>
+<tr><td><b>主体进场</b></td><td>一键开启，可撤出</td><td>每期由主体决策产生 <code>sub</code>（切换供应商、保供协调、扶持政策、补链招商）或补缺口（扩产）</td></tr>
+</table>
+<p>每次干预后系统自动重推，并与对照结果并排比较：没有主体时对照「什么都不做」，主体进场后对照「主体不行动」。干预台账里的每一次干预都可以删除。</p>
+
+<h3>主体进场：沿用 MiroFish 的设计</h3>
+<div class="two">
+<div class="box"><b>沿用的部分</b>
+<ul><li>逐轮激活主体：本期冲击还没到的主体不行动</li><li>封闭动作集：大模型也只能从集合里选，选错退回规则</li><li>动作日志与逐期摘要</li><li>与「不行动」对照</li></ul></div>
+<div class="box"><b>与 MiroFish 不同的部分</b>
+<ul><li>主体来自企业产品表的真实挂接，不是从文档里抽出的人设</li><li>世界是网链，动作通过「改边」生效，不是发帖或评论</li><li>所有数字由引擎计算，模型只参与选择和写作</li><li>动作时滞与影响推演 IOPE 用同一口径：措施赶不赶得上，两边给出同样的答案</li></ul></div>
+</div>
+
+<h3>5 报告：十个章节，数字都可追溯</h3>
+<p>报告依次为：结论先行 · 起点与情景 · 冲击怎么传 · 关键环节 · 链位势影响 · 省内谁受影响 · 干预台账（含对照差值）· 主体如何应对 · 建议 · 方案对比（叠加本次冲击后的 2030 达标）· 口径与局限。另附编号事实清单（F1、F2…），后续由大模型做解读时只能引用这些编号。报告可以打印成 PDF，也可以复制为 Markdown。</p>
+
+<h2>三、实现：文件与分层</h2>
+<table>
+<tr><th>层</th><th>文件</th><th>职责</th></tr>
+<tr><td>本体中枢 · 模型</td><td><code>wlp/hub/sim/loop.py</code>（新）</td><td>统一内核：<code>Conduction</code> 传导状态机（逐期 step）、<code>LiveNet</code> 活图（按需扩展、叠加可替代度）、<code>run(spec, interventions, decide)</code></td></tr>
+<tr><td>本体中枢 · 假设区</td><td><code>wlp/hub/run.py</code>（新）</td><td>推演对象 <code>sim_run kind='run'</code>：start / locate / simulate / intervene / attach_swarm / report；前提变化即标为过期</td></tr>
+<tr><td>接口</td><td><code>wlp/api.py</code></td><td><code>/api/runs*</code>：目录、创建、定位、推演、干预、删除干预、报告</td></tr>
+<tr><td>前端</td><td><code>web/run.js</code>（新）· <code>web/app.css</code></td><td>推演工作台：起点选择、定位卡、扩散图谱、逐期态势、链位势、省内实体、主体应对、报告</td></tr>
+<tr><td>测试</td><td><code>tests/test_run.py</code> · <code>tests/e2e_run.cjs</code>（新）</td><td>内核等价性 7 条；工作台端到端 19 条</td></tr>
+</table>
+<p>原有的 <code>engine.py</code>、<code>swarm/</code>、<code>plan.py</code> 没有删除，新内核复用其中的规则、IOPE、链位势、选主体逻辑。旧接口和旧页面保留为深链（<code>#impact</code>、<code>#swarm</code>），导航里已经合并：现在只有「推演工作台」，「项目策划」改名为「项目方案细调」，用来对一条链的项目组合做精细调整。</p>
+
+<h2>四、口径与边界</h2>
+<ul>
+<li>依赖度、可替代度、时滞按供应类型取默认值，未校准（H）；冲击强度是 0—1 的相对量，不折算成产值。</li>
+<li>项目对上游依赖的替代作用（建设周期结束后提升可替代度）是本次新增的折算，未校准。项目对链位势的作用沿用策划引擎原有的逐年增益。</li>
+<li>主体动作只覆盖供给中断 / 产能收缩类情景。动用库存只缓冲企业自身，不改变环节冲击。</li>
+<li>推演结果存在本体中枢假设区，只引用事实区，不改世界。世界数据、身份对照、内核代码或引用的事件发生变化，推演都会标为过期。</li>
+</ul>
+<div class="note">下一步可做：① 用大模型主体替代规则主体（接口已留，<code>policy='llm'</code>），沿用「选错退回规则」和「访谈防编造」机制；② 报告接入 ReACT 解读，只引用 F 编号；③ 项目干预参数用历史项目做回测校准。</div>
+</main></body></html>

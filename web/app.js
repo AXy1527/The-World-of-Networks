@@ -114,9 +114,9 @@
     const s = det.signal, sc = det.scenario, m = det.membership || {}, ev = s.event;
     const noSim = sc.mapping.simulable === 'no', P = sc.params;
     const cta = det.outcome
-      ? `<div class="cta"><div class="tx"><b>影响推演已完成</b>波及 ${det.affected_chains.length} 条路线图产业链${det.affected_chains.length ? '：' + det.affected_chains.map((c) => esc(c.name.replace('产业链', ''))).join('、') : ''}。可以调参数做假设分析，或在项目策划里测试应对方案。</div><button class="btn sim" data-open-out="${esc(det.outcome)}">查看影响 →</button></div>`
+      ? `<div class="cta"><div class="tx"><b>影响推演已完成</b>波及 ${det.affected_chains.length} 条路线图产业链${det.affected_chains.length ? '：' + det.affected_chains.map((c) => esc(c.name.replace('产业链', ''))).join('、') : ''}。进入推演工作台：看冲击逐期沿网链扩散，随时加入突发事件或项目，让省内主体进场应对，最后出报告。</div><button class="btn" data-open-out="${esc(det.outcome)}">快速结论</button><button class="btn sim" data-run-event="${esc(det.id)}">进入推演工作台 →</button></div>`
       : noSim ? `<div class="note acc">「${esc(ev.type)}」类事件没有沿产业链传导的机制，只进入监测与对象画像，不做影响推演。</div>`
-      : `<div class="cta"><div class="tx"><b>推演这个事件的影响</b>${sc.readiness.blocking.map(esc).join('；')}。补齐后即可推演（人工补充的参数记为「假设」）。</div></div>
+      : `<div class="cta"><div class="tx"><b>推演这个事件的影响</b>${sc.readiness.blocking.map(esc).join('；')}。补齐后即可推演（人工补充的参数记为「假设」）；也可以直接进入推演工作台补参数。</div><button class="btn sim" data-run-event="${esc(det.id)}">在推演工作台补参数 →</button></div>
          <div class="row" style="margin-top:10px">
            <label class="f">产业环节<input type="text" id="ovConcept" value="${esc(sc.anchor.concept || '')}" placeholder="如 B4.02.04.U02" style="width:96px" /></label>
            <label class="f">情景<select id="ovSub" style="width:120px">${ENGINES.map((x) => `<option value="${x[0]}" ${x[0] === (sc.mapping.subtype || 'S1') ? 'selected' : ''}>${x[0]} ${x[2]}</option>`).join('')}</select></label>
@@ -168,7 +168,7 @@
           ${!ev.ontology.length && !ev.source.length ? '<div class="empty">这个对象上还没有事件</div>' : ''}</div>
         <div class="card"><h3>下级节点<small>${d.children.length}</small></h3><div>${d.children.map((c) => `<a class="chip" data-node="${esc(c.code)}">${esc(c.name)}</a>`).join('') || '<span class="muted">无</span>'}</div></div></div>
       <div class="stack">
-        ${d.concepts.length ? `<div class="card"><h3>推演入口<small>以这里的产业环节为锚点</small></h3>${d.concepts.slice(0, 8).map((c) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line-2)"><span>${esc(c.name)}</span>${stPill(c.status)}<span class="sp"></span><button class="btn sm" data-what-concept="${esc(c.concept)}">假设断供</button></div>`).join('')}</div>` : ''}
+        ${d.concepts.length ? `<div class="card"><h3>推演入口<small>以这里的产业环节为锚点</small></h3>${d.concepts.slice(0, 8).map((c) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line-2)"><span>${esc(c.name)}</span>${stPill(c.status)}<span class="sp"></span><button class="btn sm" data-run-concept="${esc(c.concept)}">推演断供</button></div>`).join('')}</div>` : ''}
         ${chains.length ? `<div class="card"><h3>项目策划入口<small>对应的路线图产业链</small></h3>${chains.slice(0, 8).map((x) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line-2)"><span>${esc(x.chain.replace('产业链', ''))}<span class="muted xs"> · ${esc(x.node)}</span></span><span class="sp"></span><button class="btn sm" data-plan-chain="${x.chain_no}">策划</button></div>`).join('')}</div>` : ''}
         <div class="card"><h3>挂接企业<small>前 ${Math.min(30, d.firms.length)} 家 · 挂接待复核</small></h3><div class="scroll" style="max-height:360px"><table>${d.firms.slice(0, 30).map((f) => `<tr><td>${esc(f.name)}</td><td class="muted sm">${esc(f.city || f.province || '')}</td></tr>`).join('') || '<tr><td class="muted">无</td></tr>'}</table></div></div></div></div>`;
   }
@@ -796,7 +796,10 @@
   }
 
   /* =================================================================== 框架 */
-  const VIEWS = { hub: vHub, agents: vAgents, events: vEvents, object: vObject, analyze: vAnalyze, impact: vImpact, swarm: vSwarm, planning: vPlanning, space: vSpace, ontology: vOntology, govern: vGovern, world: vWorld, monitor: vMonitor };
+  // 推演工作台（web/run.js）：影响推演 / 多主体推演 / 项目策划合并为一条流程；旧页面保留为深链（impact / swarm）
+  const RCTX = { api, head, kpi, toast, render: () => render() };
+  const vRun = () => window.WLPRun.view(RCTX);
+  const VIEWS = { hub: vHub, agents: vAgents, events: vEvents, object: vObject, analyze: vAnalyze, run: vRun, impact: vImpact, swarm: vSwarm, planning: vPlanning, space: vSpace, ontology: vOntology, govern: vGovern, world: vWorld, monitor: vMonitor };
   let renderSeq = 0;
   async function render() {
     const my = ++renderSeq;
@@ -805,6 +808,8 @@
     try { html = await VIEWS[S.view](); } catch (e) { html = `<div class="note neg">页面出错：${esc(e.message)}</div>`; console.error(e); }
     if (my !== renderSeq) return;
     $('#main').innerHTML = `<div class="fade">${html}</div>`;
+    document.body.classList.toggle('mf-on', S.view === 'run');
+    if (S.view === 'run' && window.WLPRun) { try { WLPRun.after(); } catch (e) { console.error(e); } }
     const m = $('#wMag'); if (m) m.addEventListener('input', () => { $('#wMagV').textContent = m.value; });
     const gh = $('#swGraph');
     if (gh && S.swData && S.swData.graph && window.WLPGraph) {
@@ -818,11 +823,12 @@
     try {
       const st = await cache('evStats', () => api('/events/stats')), outs = await cache('outs', () => api('/outcomes'));
       $('#cntEv').textContent = st.ontology; $('#cntOut').textContent = outs.length;
+      try { const rs = await api('/runs'); $('#cntRun').textContent = rs.length || ''; } catch (e) { /* 非关键 */ }
       const w = await cache('world', () => api('/world'));
       $('#sideFoot').innerHTML = `时点 <b>${day(st.as_of)}</b><br>本体事件 <b>${st.ontology}</b> · 原库 <b>${st.sources.reduce((a, s) => a + s.total, 0)}</b><br>世界 <b>${esc(w.version.slice(0, 8))}</b> · 对照 <b>${esc(w.crosswalk.slice(0, 8))}</b>`;
     } catch (e) { /* 侧栏信息非关键 */ }
   }
-  function go(v) { S.view = v; S.replay = null; history.replaceState(null, '', '#' + v); window.scrollTo(0, 0); return render(); }
+  function go(v) { if (v !== 'run' && window.WLPRun && WLPRun.state.playing) { WLPRun.state.playing = false; clearTimeout(WLPRun.state.timer); } S.view = v; S.replay = null; history.replaceState(null, '', '#' + v); window.scrollTo(0, 0); return render(); }
   const readWhat = () => {
     const sel = $('#wConcept');
     return { concept: sel.value, concept_name: sel.options[sel.selectedIndex].text, subtype: $('#wSub').value, magnitude: +$('#wMag').value, duration: +$('#wDur').value, subject: S.what ? S.what.subject : null };
@@ -831,6 +837,7 @@
 
   document.addEventListener('change', (ev) => {
     const t = ev.target;
+    if (S.view === 'run' && window.WLPRun && WLPRun.input(ev, RCTX)) return;
     if (t.id === 'evType') { S.ev.type = t.value; S.ev.sel = null; return render(); }
     if (t.dataset.plToggle) { const P = S.pl; P.sel.has(t.dataset.plToggle) ? P.sel.delete(t.dataset.plToggle) : P.sel.add(t.dataset.plToggle); return render(); }
     if (t.dataset.plRmcustom != null) { S.pl.custom.splice(+t.dataset.plRmcustom, 1); return render(); }
@@ -846,16 +853,22 @@
   let qTimer, monTimer;
   document.addEventListener('input', (ev) => {
     const t = ev.target;
+    if (S.view === 'run' && window.WLPRun && WLPRun.input(ev, RCTX)) return;
     if (t.id === 'evQ') { clearTimeout(qTimer); qTimer = setTimeout(() => { S.ev.q = t.value.trim(); S.ev.sel = null; render().then(() => { const e = $('#evQ'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }); }, 300); }
     if (t.id === 'plQ') { clearTimeout(qTimer); qTimer = setTimeout(() => { S.plQ = t.value.trim(); render().then(() => { const e = $('#plQ'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }); }, 300); }
     if (t.id === 'monQ') { clearTimeout(monTimer); monTimer = setTimeout(() => { S.mon.q = t.value.trim(); S.mon.cursor = null; render().then(() => { const e = $('#monQ'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }); }, 300); }
   });
   document.addEventListener('click', async (ev) => {
-    const t = ev.target.closest('button,a,[data-ev],[data-plan-chain],[data-pl-node],[data-mon-item],[data-mon-chain],[data-mon-brief],[data-mon-node],.l3');
+    if (S.view === 'run' && window.WLPRun && WLPRun.svgClick(ev, RCTX)) return;
+    const t = ev.target.closest('button,a,[data-ev],[data-plan-chain],[data-pl-node],[data-mon-item],[data-mon-chain],[data-mon-brief],[data-mon-node],.l3,[data-rn-pick],[data-rn-open],[data-rn-step],[data-rn-sec],[data-rn-home],[data-rn-chain],[data-rn-node-pick],[data-v]');
     if (!t || t.type === 'checkbox') return;
     const d = t.dataset;
     try {
-      if (d.v) { if (d.v === 'swarm') { S.sw = null; S.swStep = null; } return go(d.v); }
+      if (S.view === 'run' && window.WLPRun && !d.v && !d.planChain && (await WLPRun.click(ev, t, RCTX))) return;
+      // 从事件 / 对象页进入推演：带上起点，到推演首页一键开始（过程在工作室里逐步可见）
+      if (d.runEvent) { Object.assign(WLPRun.state.home, { tab: 'event', pick: d.runEvent, q: '' }); WLPRun.state.id = null; return go('run'); }
+      if (d.runConcept) { Object.assign(WLPRun.state.home, { tab: 'hypothesis', pick: d.runConcept, q: '' }); WLPRun.state.id = null; return go('run'); }
+      if (d.v) { if (d.v === 'swarm') { S.sw = null; S.swStep = null; } if (d.v === 'run' && window.WLPRun && S.view !== 'run') WLPRun.state.id = null; return go(d.v); }
       if (d.swHome) { S.sw = null; S.swStep = null; return render(); }
       if (d.wfRun) {
         t.disabled = true;

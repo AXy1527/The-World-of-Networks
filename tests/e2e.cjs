@@ -32,13 +32,13 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
 
   await p.goto(BASE + '/'); await settle();
 
-  for (const v of ['events', 'object', 'monitor', 'analyze', 'impact', 'planning', 'space', 'ontology', 'govern', 'world']) {
-    await p.click(`#nav a[data-v="${v}"]`); await settle();
+  for (const v of ['events', 'object', 'monitor', 'analyze', 'run', 'planning', 'space', 'ontology', 'govern', 'world']) {
+    await p.evaluate((x) => WLP.go(x), v); await settle();   // 推演页为全屏（侧栏隐藏），统一用路由切换
     ok(`页面 ${v}`, !/页面出错/.test(await text())); await shot('page_' + v);
   }
 
   // ---------------- AI 态势监测（种子态）
-  await p.click('#nav a[data-v="monitor"]'); await settle();
+  await p.evaluate(() => WLP.go('monitor')); await settle();
   ok('监测：总览可见老师种子提示', /老师报告种子/.test(await text()));
   for (const tab of ['items', 'chains', 'causal', 'briefs', 'runs']) {
     await p.click(`.mon-tabs button[data-mon-tab="${tab}"]`); await settle();
@@ -53,7 +53,7 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
   // ---------------- 事件库分层
   const st = await api('/events/stats');
   ok('事件库分层：时间窗内进入本体 34 条、原库总计 101 条、原库已连接', st.reasons.recent === 34 && st.sources.reduce((a, s) => a + s.total, 0) === 101 && st.sources.every((s) => s.available), JSON.stringify(st.reasons));
-  await p.click('#nav a[data-v="events"]'); await settle();
+  await p.evaluate(() => WLP.go('events')); await settle();
   await p.click('[data-seg="evTier"][data-val="source"]'); await settle();
   const srcCards = await p.locator('.evc.source').count();
   ok('事件库：切到「原库 · 历史」只显示原库事件', srcCards > 0 && (await p.locator('.evc:not(.source)').count()) === 0, srcCards + ' 条');
@@ -141,7 +141,7 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
   const anc = (await api('/identity?relation=concept_anchor')).rows.find((r) => r.from_id === 'C:B4.02.04.U02');
   const g = anc || (await api('/identity?relation=concept_anchor')).rows[0];
   const to = g.options.find((o) => o.rank === 0).to_id;
-  await p.click('#nav a[data-v="govern"]'); await settle();
+  await p.evaluate(() => WLP.go('govern')); await settle();
   ok('D0 治理页：平台对照逐个列出（概念 → 节点、得分、状态）', await p.evaluate(() => document.querySelectorAll('#main table tbody tr').length > 3), `${g.from_id} → ${to}`);
   await api('/identity/decide', { relation: 'concept_anchor', from: g.from_id, to, decision: 'confirmed' }); await settle();
   const o1 = await api('/outcomes/OUT-evc-demo-reducer-halt-001');
@@ -156,7 +156,7 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
     const wait = async (tid) => { for (let i = 0; i < 300; i++) { const t = await api('/swarm/tasks/' + tid); if (t.status === 'completed' || t.status === 'failed') return t; await new Promise((r) => setTimeout(r, 300)); } };
     await wait((await api('/swarm/' + sw.id + '/prepare', {})).task_id);
     await wait((await api('/swarm/' + sw.id + '/start', {})).task_id);
-    await p.click('#nav a[data-v="swarm"]'); await settle();
+    await p.evaluate(() => WLP.go('swarm')); await settle();   // 旧多主体页保留为深链（导航已并入推演工作台）
     await p.click(`[data-sw-open="${sw.id}"]`); await settle();
     await p.waitForSelector('#swGraph svg', { timeout: 15000 }).catch(() => {});
     const kg = await p.evaluate(() => { const k = window.__kg; if (!k) return null;
@@ -169,12 +169,12 @@ const res = []; const ok = (n, c, i) => res.push([n, !!c, i || '']);
 
   // ---------------- F 三层架构：本体中枢总览 · 智能体工作台工作流
   {
-    await p.click('#nav a[data-v="hub"]');
+    await p.evaluate(() => WLP.go('hub'));
     await p.waitForSelector('.hz', { timeout: 30000 }).catch(() => {});
     await settle();
     const hz = await p.evaluate(() => ({ zones: document.querySelectorAll('.hz').length, objs: document.querySelectorAll('.hz-o').length, text: document.querySelector('#main').innerText }));
     ok('F1 中枢总览：事实区 / 模型层 / 假设区三栏，参数登记、行动目录、函数登记可见', hz.zones === 3 && hz.objs >= 12 && hz.text.includes('参数登记') && hz.text.includes('统一行动目录') && hz.text.includes('全部可定位'), `${hz.zones} 区 ${hz.objs} 类对象`);
-    await p.click('#nav a[data-v="agents"]'); await settle();
+    await p.evaluate(() => WLP.go('agents')); await settle();
     await p.selectOption('#wfEv', 'EV-evc-demo-reducer-halt-001');
     await p.click('[data-wf-run]');
     await p.waitForFunction(() => document.querySelector('#main').innerText.includes('工作流 WF-') && !!document.querySelector('.adv'), null, { timeout: 300000 }).catch(() => {});

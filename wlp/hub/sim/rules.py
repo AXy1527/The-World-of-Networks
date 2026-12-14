@@ -37,6 +37,7 @@ SCENARIO_TYPES = {
     'tech_substitution': dict(label='技术替代', direction='both', sign=1, rels=['substitutes', 'supplies'], desc='技术路线替代，沿替代关系双向传导'),
     'firm_migration': dict(label='企业迁移', direction='downstream', sign=-1, rels=['supplies', 'dependsOn'], desc='龙头企业迁出，本节点及上下游受影响'),
     'policy_support': dict(label='政策扶持', direction='downstream', sign=1, rels=['supplies'], desc='产业政策落地，本节点及下游受益'),
+    'cost_push': dict(label='成本上升', direction='downstream', sign=-1, rels=['supplies'], desc='上游涨价沿供应链向下游部分转嫁（v2 规则）'),
 }
 
 # 应对措施：前提（pre）与见效窗口（window）决定能否赶上本次冲击（IOPE）

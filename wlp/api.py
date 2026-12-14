@@ -24,7 +24,23 @@
   GET  /api/platform                  数据源状态：api（平台开放 API）/ snapshot（离线快照）、版本、规模
   POST /api/sim/expand {event_id?|node, severity?, periods?, budget?, inject?, injections?}
                                       逐期扩展推演：从冲击源开始，每期只向平台取前沿节点的邻居；可按期注入态势事件
-推演
+推演（统一：一个对象走完 起点 → 定位 → 推演 → 干预 → 报告）
+  GET  /api/runs                      推演列表            GET /api/runs/<id>   推演详情（情景、锚点、逐期结果、干预、报告）
+  GET  /api/runs/catalog              起点目录：可推演事件、产品环节、产业链（含项目数）、情景类型
+  POST /api/runs {origin:{kind:event|hypothesis|project, …}, title?}   1 起点（自动完成 2 定位与 3 推演）
+  POST /api/runs/<id>/locate {magnitude?, duration?, subtype?, concept?}   2 重新定位（事件起点可补参数）
+  POST /api/runs/<id>/simulate {severity?, duration?, periods?, agents?}  3 推演 / 重推；agents=true 让主体进场
+  POST /api/runs/<id>/interventions {at, kind:shock|sub, node|chain_no+node_idx|event_id, value, duration?, why}   4 干预后自动重推
+  POST /api/runs/<id>/interventions/<iv>/delete                            删除一次干预后重推
+  POST /api/runs/<id>/report          5 报告                POST /api/runs/<id>/delete
+  POST /api/runs/<id>/config {agents?, periods?, severity?, duration?}   推演设定（只保存）
+  POST /api/runs/<id>/iv {…} · /ivdel/<iv>    只登记 / 删除干预（不推演）
+  GET  /api/runs/chain/<no>            项目策划：链的节点（现状、份额、省内企业、已有项目、推演环节候选）与 2030 达标基线
+  POST /api/runs/chain/<no>/ideas {node_idx?, n?, hint?}   大模型生成项目草案（无密钥时按缺口规则示例）
+  POST /api/runs/chain/<no>/preview {designs:[…]}           项目草案标准化 + 链位势对比（不推演）
+  GET  /api/runs/reach/<concept>?engine=  锚点在推演图上能否传导（邻居数、可达环节、原因）
+  POST /api/runs/<id>/play {fast?}    播放：先算完存档，再逐期写日志（stage=frame），返回 {task_id, seq0}；前端轮询 /api/agents/logs/<id>?from=seq0
+旧推演接口（兼容保留，新界面不再使用）
   POST /api/simulate {concept, engine, magnitude, duration, polarity, subject?, save?}
   GET  /api/outcomes · /api/outcomes/<id> · POST /api/outcomes/<id>/replay
 项目策划
@@ -368,6 +384,61 @@ class App:
             s['graph'] = dict(nodes=r.get('nodes') or {}, edges=r.get('edges') or [], hits=r.get('hits') or [], source=o['request']['concept'])
         return s
 
+    # ------------------------------------------------ 统一推演
+    def run_start(self, body):
+        o = body.get('origin') or {}
+        P = self.p
+        r = P.runs.start(o, body.get('title'))
+        r = P.runs.locate(r['id'])
+        if body.get('agents') is not None:
+            P.runs.configure(r['id'], dict(agents=body.get('agents')))
+        if body.get('play', True) is not False and r['spec'] and (r['locate'] or {}).get('ready', True):
+            r = P.runs.simulate(r['id'], None, body.get('agents'))
+        return self.run_detail(r['id'])
+
+    def run_detail(self, rid):
+        P = self.p
+        r = P.runs.get(rid)
+        if not r:
+            raise KeyError(rid)
+        r['staleness'] = P.runs.staleness(r)
+        r['phases'] = __import__('wlp.hub.run', fromlist=['PHASES']).PHASES
+        return r
+
+    def run_catalog(self, q):
+        """起点目录：可直接推演的本体事件、可选的产品环节（依赖图上）、产业链（含项目数）、情景类型"""
+        from wlp.hub.sim.rules import SCENARIO_TYPES
+        P, W = self.p, self.p.W
+        evs = []
+        for e in P.events.all():
+            sc = P.scenario_of(e['id'])
+            if not sc or sc['mapping']['simulable'] == 'no':
+                continue
+            bl = [x for x in sc['readiness']['blocking'] if not x.startswith(('缺少冲击强度', '缺少持续期'))]
+            miss = [x[:4].replace('缺少', '') for x in sc['readiness']['blocking'] if x.startswith(('缺少冲击强度', '缺少持续期'))]
+            a = sc['anchor']['concept']
+            rc = P.runs.reach(a, sc['mapping']['engine']) if a and sc['mapping']['engine'] else None
+            evs.append(dict(id=e['id'], title=e['title'], type=e['type'], reported_at=e['reported_at'], ready=not bl and bool(a), defaults=miss,
+                            reach=rc and rc['reachable'], reach_note=rc and rc['note'],
+                            anchor=sc['anchor']['concept_name'], subtype=sc['mapping']['subtype_label'],
+                            magnitude=(sc['params']['magnitude'] or {}).get('value'), duration=(sc['params']['duration'] or {}).get('value'),
+                            blocking=bl[:2]))
+        evs.sort(key=lambda x: (not x['ready'], str(x['reported_at'] or '')), reverse=False)
+        _n = __import__('wlp.hub.sim', fromlist=['net_of']).net_of(W)
+        used = {e.source for e in _n.edges} | {e.target for e in _n.edges}
+        concepts = [dict(id=c, name=x['name'], group=x['group_name'], node=(W.concept_anchor.get(c) or {}).get('l4_name'),
+                         chains=len(W.concept_roadmap.get(c, []))) for c, x in W.concepts.items() if c in used]
+        cnt = Counter(r['chain'] for r in P.con.execute('SELECT chain FROM project'))
+        chains = [dict(no=no, name=c['name'], rating=c['rating'], target=c['target'], tier=c['tier'], projects=cnt.get(c['name'], 0),
+                       nodes=[dict(idx=i, short=n['short'], rating=n['rating']) for i, n in enumerate(c['nodes'])]) for no, c in W.chains.items()]
+        engines = [dict(id=k, label=v['label'], direction=v['direction'], sign=v['sign'], desc=v['desc']) for k, v in SCENARIO_TYPES.items()]
+        from wlp.hub.sim import rules_v2 as R2
+        from wlp.hub import sim as SIM
+        net = SIM.net_of(W)
+        for c in concepts:
+            c['down'], c['up'] = len(net.down.get(c['id'], [])), len(net.up.get(c['id'], []))
+        return dict(events=evs, concepts=concepts, chains=chains, engines=engines, presets=R2.catalog())
+
     # ------------------------------------------------ 编排层：智能体与任务
     def agents(self, q):
         """编排层概览：各智能体读写中枢的什么、工作记忆规模、最近任务"""
@@ -494,6 +565,11 @@ class App:
             if path == '/api/health': return dict(ok=True, world=P.W.version)
             if path == '/api/llm': return P.llm.info()
             if path == '/api/platform': return self.platform(q)
+            if path == '/api/runs': return P.runs.list()
+            if path == '/api/runs/catalog': return self.run_catalog(q)
+            if (x := m(r'/api/runs/chain/(\d+)')): return P.project_designer.chain_view(int(x.group(1)))
+            if (x := m(r'/api/runs/reach/([\w.]+)')): return P.runs.reach(x.group(1), (q.get('engine') or ['supply_cut'])[0])
+            if (x := m(r'/api/runs/([\w-]+)')): return self.run_detail(x.group(1))
             if path == '/api/swarm': return self.swarm.list(q['outcome'][0] if q.get('outcome') else None)
             if (x := m(r'/api/swarm/tasks/([\w-]+)')):
                 t = self.swarm.task(x.group(1))
@@ -504,6 +580,32 @@ class App:
             if (x := m(r'/api/swarm/([\w-]+)')): return self.swarm_detail(x.group(1))
         if method == 'POST':
             if path == '/api/ingest': return self.ingest(body)
+            if path == '/api/runs': return self.run_start(body)
+            if (x := m(r'/api/runs/chain/(\d+)/ideas')):
+                return P.project_designer.ideas(int(x.group(1)), None if body.get('node_idx') in (None, '') else int(body['node_idx']), int(body.get('n') or 3), body.get('hint') or '')
+            if (x := m(r'/api/runs/chain/(\d+)/preview')):
+                no = int(x.group(1)); ds = [P.project_designer.normalize(no, d) for d in body.get('designs') or []]
+                return dict(designs=ds, chain=P.project_designer.chain_effect(no, ds))
+            if (x := m(r'/api/runs/([\w-]+)/locate')):
+                P.runs.locate(x.group(1), {k: body[k] for k in ('magnitude', 'duration', 'subtype', 'concept', 'preset') if body.get(k) not in (None, '')} or None)
+                return self.run_detail(P.runs.simulate(x.group(1))['id'])
+            if (x := m(r'/api/runs/([\w-]+)/simulate')):
+                patch = {k: body.get(k) for k in ('severity', 'duration', 'periods') if body.get(k) not in (None, '')}
+                return self.run_detail(P.runs.simulate(x.group(1), patch or None, body.get('agents'))['id'])
+            if (x := m(r'/api/runs/([\w-]+)/interventions/([\w-]+)/delete')):
+                P.runs.remove_intervention(x.group(1), x.group(2))
+                return self.run_detail(P.runs.simulate(x.group(1))['id'])
+            if (x := m(r'/api/runs/([\w-]+)/interventions')):
+                P.runs.intervene(x.group(1), body)
+                return self.run_detail(P.runs.simulate(x.group(1))['id'])
+            if (x := m(r'/api/runs/([\w-]+)/report')): return dict(report=P.runs.report(x.group(1)), run=self.run_detail(x.group(1)))
+            if (x := m(r'/api/runs/([\w-]+)/delete')): return P.runs.delete(x.group(1))
+            if (x := m(r'/api/runs/([\w-]+)/play')): return P.runs.play(x.group(1), not body.get('slow'))   # 默认一次算完写日志，由界面控制播放节奏
+            if (x := m(r'/api/runs/([\w-]+)/config')): P.runs.configure(x.group(1), body); return self.run_detail(x.group(1))
+            if (x := m(r'/api/runs/([\w-]+)/iv')):          # 只登记干预，不推演（界面随后调 play 播放）
+                P.runs.intervene(x.group(1), body); return self.run_detail(x.group(1))
+            if (x := m(r'/api/runs/([\w-]+)/ivdel/([\w-]+)')):
+                P.runs.remove_intervention(x.group(1), x.group(2)); return self.run_detail(x.group(1))
             if path == '/api/swarm': return self.swarm.create(body['outcome'], body.get('policy') or 'rule', body.get('injections'))
             if (x := m(r'/api/swarm/([\w-]+)/(prepare|start|report)')):
                 sid, op = x.group(1), x.group(2)
