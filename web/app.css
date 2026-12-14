@@ -471,3 +471,16 @@ tr.gap td { color: var(--ink-3); }
 .evo-g-legend .lg-edge.rel { border-top-color: #8A6D3B; border-top-style: solid; }
 .evo-g-legend .lg-edge.seq { border-top: 1px solid #D8DEE8; }
 .evo-g-detail { margin-top: 12px; }
+.evo-focus { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 14px; }
+.evo-pick-list { position: sticky; top: 10px; max-height: 78vh; display: flex; flex-direction: column; }
+.evo-pick-scroll { overflow: auto; margin-top: 8px; padding-right: 4px; }
+.evo-pick { border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; margin-bottom: 6px; cursor: pointer; background: var(--panel); }
+.evo-pick:hover { border-color: var(--accent-2); }
+.evo-pick.on { border-color: var(--event); box-shadow: 0 0 0 2px var(--accent-soft); }
+.evo-pick b { display: block; font-size: 13px; margin: 4px 0 2px; }
+.evo-pick-def { line-height: 1.5; }
+.evo-g-empty p { margin: 6px 0; }
+@media (max-width: 1000px) {
+  .evo-focus { grid-template-columns: 1fr; }
+  .evo-pick-list { position: static; max-height: none; }
+}

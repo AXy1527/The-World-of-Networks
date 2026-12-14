@@ -476,6 +476,10 @@ def test_ontology_agent():
     assert any(e['kind'] in ('upstream', 'downstream') for e in v['edges']), v['summary']
     v2 = oa.visual_graph(CON, chain=1)
     assert v2['chains'][0]['no'] == 1 and any(n['type'] == 'chain_node' for n in v2['nodes']), v2['summary']
+    f = oa.focus_graph(CON, node['id'])
+    assert f['summary']['chain_nodes'] >= 5, f['summary']
+    assert any(n['id'] == f'proposal:{node["id"]}' for n in f['nodes']), f['summary']
+    assert any(e['kind'] in ('upstream', 'downstream') for e in f['edges']), f['summary']
     oe.decide(CON, node['id'], 'accepted')
     assert CON.execute("SELECT 1 FROM monitor_ontology_edge WHERE proposal_id=? AND status='accepted'", (node['id'],)).fetchone()
     # 高置信度自动入图
@@ -526,6 +530,11 @@ def test_cognition_api():
     assert g['summary']['edges'] >= 1 and any(e['status'] == 'accepted' for e in g['edges']), g['summary']
     v = app.route('GET', '/api/monitor/ontology/visual', {'status': ['all']}, {}, basic_ok=True)
     assert v['summary']['existing_nodes'] >= 1 and v['summary']['new_nodes'] >= 1, v['summary']
+    pid = CON.execute("SELECT id FROM monitor_ontology_proposal WHERE kind='node' ORDER BY score DESC LIMIT 1").fetchone()['id']
+    f = app.route('GET', '/api/monitor/ontology/focus', {'pid': [pid]}, {}, basic_ok=True)
+    assert f['summary']['chain_nodes'] >= 1 and f['nodes'], f['summary']
+    oa = app.route('GET', '/api/monitor/ontology/candidates', {'status': ['all'], 'limit': ['50']}, {}, basic_ok=True)
+    assert oa['summary']['total']['all'] >= 1 and len(oa['rows']) >= 1, oa['summary']
 
 
 @case('不改平台 identity / world_version')

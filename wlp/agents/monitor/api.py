@@ -137,6 +137,8 @@ def _oag(app, method, path, q, body, headers, basic_ok):
                 return _envelope(OAGENT.visual_graph(con, status=_q1(q, 'status', 'all'),
                                                      max_chains=int(_q1(q, 'chains', 8)),
                                                      chain=_q1(q, 'chain')))
+            if path == '/api/oag/v1/ontology/focus':
+                return _envelope(OAGENT.focus_graph(con, _q1(q, 'pid')))
             if path == '/api/oag/v1/alignment':
                 return _envelope(dict(rows=ALIGN.list_all(con, status=_q1(q, 'status'), chain=_q1(q, 'chain'),
                                                           limit=int(_q1(q, 'limit', 200))), summary=ALIGN.summary(con)))
@@ -166,11 +168,12 @@ def _oag(app, method, path, q, body, headers, basic_ok):
 
 def _ontology_rows(con, status='candidate', kind=None, limit=100):
     rows = []
+    fstatus = None if status in ('all', '') else status
     if not kind or kind == 'term':
-        for x in ONTO.list_all(con, status=status, limit=limit):
+        for x in ONTO.list_all(con, status=fstatus, limit=limit):
             rows.append(dict(x, term=x.get('term') or '', proposal_kind='term'))
     if kind != 'term':
-        proposals = ONTO2.list_all(con, kind=kind, status=status, limit=limit)
+        proposals = ONTO2.list_all(con, kind=kind, status=fstatus, limit=limit)
         ids = [e for x in proposals for e in (x.get('evidence') or [])[:6] if isinstance(e, str)]
         titles = {}
         if ids:
@@ -236,6 +239,7 @@ def _openapi() -> dict:
                     'GET /api/oag/v1/ontology/candidates?kind=&status=',
                     'GET /api/oag/v1/ontology/graph?status=accepted|proposed|all',
                     'GET /api/oag/v1/ontology/visual?status=all&chains=8',
+                    'GET /api/oag/v1/ontology/focus?pid=',
                     'GET /api/oag/v1/alignment?status=&chain=',
                 ],
                 mcp_tools=['search_industry_dynamics', 'get_industry_dynamic', 'list_industry_chains',
@@ -372,6 +376,12 @@ def _monitor(app, method, path, q, body):
                     return OAGENT.visual_graph(con, status=_q1(q, 'status', 'all'),
                                                max_chains=int(_q1(q, 'chains', 8)),
                                                chain=_q1(q, 'chain'))
+                finally:
+                    con.close()
+            if path == '/api/monitor/ontology/focus':
+                con = _write_con(app)
+                try:
+                    return OAGENT.focus_graph(con, _q1(q, 'pid'))
                 finally:
                     con.close()
             if path == '/api/monitor/alignment':

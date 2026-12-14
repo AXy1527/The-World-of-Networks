@@ -581,3 +581,126 @@ def visual_graph(con, status='all', max_chains=8, max_edges=160, chain=None):
                              new_nodes=sum(1 for n in nodes if not n['existing']),
                              existing_nodes=sum(1 for n in nodes if n['existing']),
                              unresolved=unresolved, unenriched=unenriched))
+
+
+def focus_graph(con, pid, status='all'):
+    """单个新增本体项的局部图：只返回该链节点 + 选中项 + 它的上下游/属于/关系边。
+
+    页面上先看左侧文字列表，选中一项后再调用这里，避免一次渲染全部新增项。
+    """
+    r = con.execute('SELECT * FROM monitor_ontology_proposal WHERE id=?', (pid,)).fetchone()
+    if not r:
+        return dict(focus=None, nodes=[], edges=[], chains=[], summary=dict(nodes=0, edges=0))
+    p = dict(r)
+    try:
+        payload = json.loads(p.get('payload_json') or '{}')
+    except Exception:
+        payload = {}
+    agent = payload.get('agent') or {}
+    try:
+        evidence = json.loads(p.get('evidence_json') or '[]')[:5]
+    except Exception:
+        evidence = []
+    nodes, edges, chains = [], [], []
+    seen = set()
+
+    def add(n):
+        if n['id'] not in seen:
+            seen.add(n['id'])
+            nodes.append(n)
+
+    base_id = f'proposal:{pid}'
+    if p['kind'] != 'relation':
+        add(dict(id=base_id, pid=pid,
+                 type='new_node' if p['kind'] == 'node' else 'new_entity',
+                 name=p.get('subject') or p.get('title') or '', kind=p['kind'], status=p.get('status'),
+                 existing=False, group='focus', definition=agent.get('definition') or '',
+                 category=agent.get('category') or '', confidence=agent.get('confidence'),
+                 score=p.get('score'), agent=agent, examples=evidence, note=p.get('note') or ''))
+    if p['kind'] in ('node', 'entity'):
+        chain_no, suggested = _proposal_chain(con, p, payload)
+        if chain_no:
+            ch = con.execute('SELECT no,name,board,track FROM roadmap_chain WHERE no=?', (chain_no,)).fetchone()
+            cnodes = [dict(x) for x in con.execute(
+                'SELECT key,name,short,category,idx,share FROM chain_node WHERE chain_no=? ORDER BY idx', (chain_no,))]
+            if ch and cnodes:
+                group = f'chain:{chain_no}'
+                keys = {c['key'] for c in cnodes}
+                for n in nodes:
+                    if n['id'] == base_id:
+                        n['group'] = group
+                chains.append(dict(dict(ch), group=group, node_count=len(cnodes), new_count=1))
+                for c in cnodes:
+                    add(dict(id=_node_id(chain_no, c['key']), type='chain_node',
+                             name=c['short'] or c['name'], full=c['name'], category=c['category'] or '待定',
+                             idx=int(c['idx'] or 0), share=c.get('share'), chain_no=chain_no,
+                             group=group, existing=True, status='existing'))
+                for a, b in zip(cnodes, cnodes[1:]):
+                    edges.append(dict(id=f'seq:{chain_no}:{a["key"]}:{b["key"]}',
+                                      source=_node_id(chain_no, a['key']), target=_node_id(chain_no, b['key']),
+                                      relation='链序', kind='chain_seq', status='existing'))
+                stored = [dict(e) for e in con.execute(
+                    "SELECT * FROM monitor_ontology_edge WHERE proposal_id=? AND status IN ('proposed','accepted')",
+                    (pid,))]
+                used = False
+                for e in stored:
+                    if e['to_type'] == 'chain_node' and e['to_id'] in keys:
+                        kind = ('upstream' if e['relation'] == '上游' else
+                                'downstream' if e['relation'] == '下游' else
+                                'belongs' if e['relation'] == '属于' else 'candidate_link')
+                        edges.append(dict(id=e['id'], source=base_id, target=_node_id(chain_no, e['to_id']),
+                                          relation=e['relation'], kind=kind, status=e['status'],
+                                          confidence=e.get('confidence')))
+                        used = True
+                if not used:
+                    for direction, label in (('upstream', '上游'), ('downstream', '下游')):
+                        for x in agent.get(direction) or []:
+                            if x.get('key') in keys:
+                                edges.append(dict(id=f'{pid}:{direction}:{x["key"]}', source=base_id,
+                                                  target=_node_id(chain_no, x['key']), relation=label,
+                                                  kind=direction, status=p.get('status'),
+                                                  confidence=agent.get('confidence')))
+                                used = True
+                    key = agent.get('suggested_node') or suggested
+                    if not used and key in keys:
+                        edges.append(dict(id=f'{pid}:belongs', source=base_id,
+                                          target=_node_id(chain_no, key),
+                                          relation='属于' if p['kind'] == 'entity' else '候选挂接',
+                                          kind='belongs' if p['kind'] == 'entity' else 'candidate_link',
+                                          status=p.get('status'), confidence=agent.get('confidence')))
+    if p['kind'] == 'relation' or (p['kind'] in ('node', 'entity') and not chains):
+        rows = [dict(e) for e in con.execute(
+            "SELECT * FROM monitor_ontology_edge WHERE proposal_id=? AND source='agent_relation' "
+            "AND status IN ('proposed','accepted')", (pid,))]
+        if rows:
+            for e in rows:
+                fid = f"entity:{e['from_type']}:{e['from_id']}"
+                tid = f"entity:{e['to_type']}:{e['to_id']}"
+                add(dict(id=fid, type='entity', name=e['from_name'], existing=False, group='relations',
+                         status=e['status'], entity_type=e['from_type'], definition='',
+                         confidence=e.get('confidence')))
+                add(dict(id=tid, type='entity', name=e['to_name'], existing=False, group='relations',
+                         status=e['status'], entity_type=e['to_type'], definition='',
+                         confidence=e.get('confidence')))
+                edges.append(dict(id=e['id'], source=fid, target=tid, relation=e['relation'],
+                                  kind='relation', status=e['status'], confidence=e.get('confidence'),
+                                  proposal_id=pid))
+        elif p['kind'] == 'relation':
+            fa = agent.get('from_name') or payload.get('from_name') or ''
+            fb = agent.get('to_name') or payload.get('to_name') or ''
+            if fa and fb:
+                fid = f"entity:entity:{OE._norm(fa)}"
+                tid = f"entity:entity:{OE._norm(fb)}"
+                add(dict(id=fid, type='entity', name=fa, existing=False, group='relations',
+                         status=p.get('status'), definition='', confidence=agent.get('confidence')))
+                add(dict(id=tid, type='entity', name=fb, existing=False, group='relations',
+                         status=p.get('status'), definition='', confidence=agent.get('confidence')))
+                edges.append(dict(id=f'{pid}:relation', source=fid, target=tid,
+                                  relation=agent.get('relation') or payload.get('relation') or '关系',
+                                  kind='relation', status=p.get('status'),
+                                  confidence=agent.get('confidence'), proposal_id=pid))
+    return dict(focus=dict(id=pid, kind=p['kind'], title=p.get('title'), status=p.get('status'),
+                           agent=agent, evidence=evidence),
+                nodes=nodes, edges=edges, chains=chains,
+                summary=dict(nodes=len(nodes), edges=len(edges), chains=len(chains),
+                             chain_nodes=sum(1 for n in nodes if n['existing'])))
