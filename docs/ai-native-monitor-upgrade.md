@@ -289,7 +289,10 @@
 - 平台核心本体、`identity`、`world_version` 均不改；
 - 每日采集后自动运行，默认每次最多 8 个节点、5 个实体、8 条关系（`config/monitor.yaml` 可调）。
 
-**页面**：本体演化 →「演化图谱」可以看到 Agent 补全的关系边（起点 → 关系 → 终点）、置信度和入图状态；节点卡片直接显示定义、类别、上下游。
+**页面**：本体演化 →「演化图谱」同时提供两种视图：
+
+- **关系边表**：Agent 补全的关系边（起点 → 关系 → 终点）、置信度和入图状态；
+- **本体演化图（SVG）**：现有链节点按“材料/组件 → 设备/软件 → 重点产品 → 服务/应用”分色排布；Agent 新增节点以**浅色虚线**浮在链上方，已入图新节点变**浅绿**；上下游/属于/企业关系用不同颜色弧线标出。可切换 104 条链中的任意一条，只看该链本体；点击浅色新节点可查看定义、上下游并直接接受/驳回。
 
 ### 7.7 和旧态势感知的“关系发现”有什么区别
 
@@ -336,6 +339,7 @@
 - `GET /api/oag/v1/hypotheses`
 - `GET /api/oag/v1/ontology/candidates?kind=term|entity|relation|node|trend`
 - `GET /api/oag/v1/ontology/graph?status=accepted|proposed|all`
+- `GET /api/oag/v1/ontology/visual?status=all&chains=8&chain=`
 - `GET /api/oag/v1/alignment?status=&chain=`
 - `GET /api/oag/v1/impact`
 
@@ -347,6 +351,7 @@
 - `/api/monitor/ontology/candidates`（合并五类，返回 `summary` 按类型/状态计数）、`/candidates/build`、`/candidates/{id}/decide`
 - `/api/monitor/ontology/agent/build`（Agent 补全定义/上下游/规范化关系）
 - `/api/monitor/ontology/graph`（演化图节点与边）
+- `/api/monitor/ontology/visual`（SVG 本体演化图数据：现有链节点 + 新节点 + 上下游/属于/关系边）
 - `/api/monitor/alignment`、`/alignment/rebuild`
 
 ### MCP
@@ -398,7 +403,7 @@ wlp/agents/monitor/
 「本体演化」是这轮新增的一级展示页，包含三个子页：
 
 - **演化提案**：五类候选（术语/实体/关系/节点/趋势）、待审/已接受/已驳回、证据条数与原文引句；节点卡直接显示 Agent 补全的定义、类别、上下游；顶部是“监测语料 → 候选发现 → 证据核验 → 人工审核 → 语义层”的演化流水线。
-- **演化图谱**：Agent 补全的关系边（起点 → 关系 → 终点）、置信度、`待确认/已入图` 状态；支持“Agent 补全”按钮。
+- **演化图谱**：上半部分是 SVG 本体图——现有链节点按类别分色，Agent 新增节点用浅色虚线（待审）/浅绿（已入图）区分，上下游与关系用弧线标出；可切换单链视图，点击新节点看定义并接受/驳回。下半部分是 Agent 关系边表（起点 → 关系 → 终点、置信度、状态）。
 - **路线图对齐**：1,006 个项目的活跃/安静/零资讯状态、状态分布条、链上活跃度、项目明细。
 
 「态势认知」保留三个子页：

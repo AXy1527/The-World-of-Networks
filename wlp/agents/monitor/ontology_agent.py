@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections import defaultdict
 from datetime import datetime, timezone
 
 from . import config
@@ -76,6 +77,14 @@ def _chain_context(con, prop):
                 chain_no = int(r['target_id'])
             except Exception:
                 chain_no = None
+    # 已有 Agent 图边的节点：用边的对端节点反推所在链，便于补定义
+    if chain_no is None and prop.get('id'):
+        e = con.execute("SELECT to_id FROM monitor_ontology_edge WHERE proposal_id=? AND to_type='chain_node' LIMIT 1",
+                        (prop['id'],)).fetchone()
+        if e:
+            r = con.execute('SELECT chain_no FROM chain_node WHERE key=?', (e['to_id'],)).fetchone()
+            if r:
+                chain_no = r['chain_no']
     if chain_no is None:
         return None
     chain = con.execute('SELECT no,name,board,track FROM roadmap_chain WHERE no=?', (chain_no,)).fetchone()
@@ -411,3 +420,164 @@ def graph(con, status='accepted', limit=500):
     return dict(nodes=sorted(nodes.values(), key=lambda x: (x['type'], x['name'])),
                 edges=edges, summary=dict(edges=len(edges), nodes=len(nodes),
                                           by_status=by_status, by_relation=by_relation))
+
+
+def _proposal_chain(con, prop, payload):
+    """提案最可能属于哪条链：Agent 建议节点 → 提案建议节点 → 证据链链接。"""
+    agent = payload.get('agent') or {}
+    key = agent.get('suggested_node') or payload.get('suggested_node')
+    if key:
+        r = con.execute('SELECT chain_no FROM chain_node WHERE key=?', (key,)).fetchone()
+        if r:
+            return r['chain_no'], key
+    ctx = _chain_context(con, prop)
+    if ctx:
+        return ctx['chain']['no'], key
+    return None, key
+
+
+def _node_id(chain_no, key):
+    return f'chain:{chain_no}:node:{key}'
+
+
+def visual_graph(con, status='all', max_chains=8, max_edges=160, chain=None):
+    """可视化数据：现有链节点（按链分组）+ 待审/已入图的新节点 + Agent 上下游/属于/企业关系边。
+
+    新节点标 existing=False，前端用浅色/虚线区分；现有链节点 existing=True。
+    """
+    statuses = ['candidate', 'accepted'] if status in (None, '', 'all') else [status]
+    marks = ','.join('?' * len(statuses))
+    edge_statuses = ['proposed', 'accepted'] if status in (None, '', 'all') else (
+        ['accepted'] if status == 'accepted' else ['proposed'])
+    emarks = ','.join('?' * len(edge_statuses))
+    props = [dict(r) for r in con.execute(
+        f"SELECT * FROM monitor_ontology_proposal WHERE kind IN ('node','entity') AND status IN ({marks}) "
+        f"ORDER BY score DESC LIMIT 200", statuses)]
+    edge_by_prop = defaultdict(list)
+    for e in con.execute(
+            f"SELECT * FROM monitor_ontology_edge WHERE proposal_id IS NOT NULL AND status IN ({emarks})",
+            edge_statuses):
+        edge_by_prop[e['proposal_id']].append(dict(e))
+    chain_props = defaultdict(list)
+    unresolved = 0
+    unenriched = 0
+    for p in props:
+        try:
+            payload = json.loads(p.get('payload_json') or '{}')
+        except Exception:
+            payload = {}
+        p['payload'] = payload
+        has_agent = isinstance(payload.get('agent'), dict) and bool(payload.get('agent'))
+        if not has_agent and not edge_by_prop.get(p['id']) and p.get('status') != 'accepted':
+            unenriched += 1
+            continue
+        chain_no, suggested = _proposal_chain(con, p, payload)
+        p['chain_no'], p['suggested'] = chain_no, suggested
+        if chain_no is None:
+            unresolved += 1
+            continue
+        chain_props[chain_no].append(p)
+    if chain:
+        try:
+            chain_nos = [int(chain)]
+        except Exception:
+            chain_nos = []
+    else:
+        chain_nos = sorted(chain_props, key=lambda no: (-len(chain_props[no]), no))[:int(max_chains)]
+    nodes, edges, chains = [], [], []
+    seen = {}
+
+    def add_node(n):
+        if n['id'] not in seen:
+            seen[n['id']] = n
+            nodes.append(n)
+        return seen[n['id']]
+
+    for no in chain_nos:
+        ch = con.execute('SELECT no,name,board,track FROM roadmap_chain WHERE no=?', (no,)).fetchone()
+        if not ch:
+            continue
+        group = f'chain:{no}'
+        cnodes = [dict(r) for r in con.execute(
+            'SELECT key,name,short,category,idx,share FROM chain_node WHERE chain_no=? ORDER BY idx', (no,))]
+        node_keys = {c['key'] for c in cnodes}
+        chains.append(dict(dict(ch), group=group, node_count=len(cnodes), new_count=len(chain_props[no])))
+        for c in cnodes:
+            add_node(dict(id=_node_id(no, c['key']), type='chain_node', name=c['short'] or c['name'],
+                          full=c['name'], category=c['category'] or '待定', idx=int(c['idx'] or 0),
+                          share=c.get('share'), chain_no=no, group=group, existing=True, status='existing'))
+        for a, b in zip(cnodes, cnodes[1:]):
+            edges.append(dict(id=f'seq:{no}:{a["key"]}:{b["key"]}', source=_node_id(no, a['key']),
+                              target=_node_id(no, b['key']), relation='链序', kind='chain_seq',
+                              status='existing'))
+        for p in chain_props[no]:
+            pid = f'proposal:{p["id"]}'
+            agent = p['payload'].get('agent') or {}
+            try:
+                evidence = json.loads(p.get('evidence_json') or '[]')[:3]
+            except Exception:
+                evidence = []
+            add_node(dict(id=pid, pid=p['id'], type='new_node' if p['kind'] == 'node' else 'new_entity',
+                          name=p.get('subject') or p.get('title') or '', kind=p['kind'],
+                          status=p.get('status'), existing=False, group=group, chain_no=no,
+                          definition=agent.get('definition') or '', category=agent.get('category') or '',
+                          confidence=agent.get('confidence'), score=p.get('score'),
+                          suggested=p.get('suggested'), agent=agent, examples=evidence,
+                          note=p.get('note') or ''))
+            stored = edge_by_prop.get(p['id'], [])
+            if p['kind'] == 'node':
+                used = False
+                for e in stored:
+                    if e['relation'] in ('上游', '下游') and e['to_id'] in node_keys:
+                        edges.append(dict(id=e['id'], source=pid, target=_node_id(no, e['to_id']),
+                                          relation=e['relation'],
+                                          kind='upstream' if e['relation'] == '上游' else 'downstream',
+                                          status=e['status'], confidence=e.get('confidence')))
+                        used = True
+                if not used:
+                    for direction, label in (('upstream', '上游'), ('downstream', '下游')):
+                        for x in agent.get(direction) or []:
+                            if not x.get('key') or x['key'] not in node_keys:
+                                continue
+                            edges.append(dict(id=f'{p["id"]}:{direction}:{x["key"]}', source=pid,
+                                              target=_node_id(no, x['key']), relation=label,
+                                              kind=direction, status=p.get('status'),
+                                              confidence=agent.get('confidence')))
+                    if not (agent.get('upstream') or agent.get('downstream')) and p.get('suggested'):
+                        edges.append(dict(id=f'{p["id"]}:suggest', source=pid,
+                                          target=_node_id(no, p['suggested']), relation='候选挂接',
+                                          kind='candidate_link', status=p.get('status'),
+                                          confidence=agent.get('confidence')))
+            else:
+                used = False
+                for e in stored:
+                    if e['relation'] == '属于' and e['to_id'] in node_keys:
+                        edges.append(dict(id=e['id'], source=pid, target=_node_id(no, e['to_id']),
+                                          relation='属于', kind='belongs', status=e['status'],
+                                          confidence=e.get('confidence')))
+                        used = True
+                if not used:
+                    key = agent.get('suggested_node') or p.get('suggested')
+                    if key and key in node_keys:
+                        edges.append(dict(id=f'{p["id"]}:belongs', source=pid,
+                                          target=_node_id(no, key), relation='属于', kind='belongs',
+                                          status=p.get('status'), confidence=agent.get('confidence')))
+    # 企业关系单独成簇；单链视图不混入
+    rel_rows = [] if chain else [dict(r) for r in con.execute(
+        f"SELECT * FROM monitor_ontology_edge WHERE source='agent_relation' AND status IN ({emarks}) "
+        f"ORDER BY confidence DESC LIMIT ?", edge_statuses + [int(max_edges)])]
+    for e in rel_rows:
+        for side in ('from', 'to'):
+            eid = f"entity:{e[side + '_type']}:{e[side + '_id']}"
+            add_node(dict(id=eid, type='entity', name=e[side + '_name'], existing=False,
+                          group='relations', status=e['status'], entity_type=e[side + '_type'],
+                          definition='', confidence=e.get('confidence')))
+        edges.append(dict(id=e['id'], source=f"entity:{e['from_type']}:{e['from_id']}",
+                          target=f"entity:{e['to_type']}:{e['to_id']}", relation=e['relation'],
+                          kind='relation', status=e['status'], confidence=e.get('confidence'),
+                          proposal_id=e.get('proposal_id')))
+    return dict(chains=chains, nodes=nodes, edges=edges,
+                summary=dict(chains=len(chains), nodes=len(nodes), edges=len(edges),
+                             new_nodes=sum(1 for n in nodes if not n['existing']),
+                             existing_nodes=sum(1 for n in nodes if n['existing']),
+                             unresolved=unresolved, unenriched=unenriched))

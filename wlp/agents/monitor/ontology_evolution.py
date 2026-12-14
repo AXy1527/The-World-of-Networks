@@ -313,10 +313,31 @@ def build_trends(con, items) -> int:
 
 
 def build(con, days=60) -> dict:
+    # 候选每天重建；先把 Agent 补全结果存下来，重建后按稳定 ID 还原
+    saved = {}
+    for r in con.execute("SELECT id,payload_json FROM monitor_ontology_proposal WHERE status='candidate'"):
+        try:
+            p = json.loads(r['payload_json'] or '{}')
+            if isinstance(p.get('agent'), dict):
+                saved[r['id']] = p['agent']
+        except Exception:
+            pass
     con.execute("DELETE FROM monitor_ontology_proposal WHERE status='candidate'")
     items = _items(con, days)
     out = dict(entities=build_entities(con, items), relations=build_relations(con, items),
                nodes=build_nodes(con, items), trends=build_trends(con, items))
+    for pid, agent in saved.items():
+        row = con.execute("SELECT payload_json FROM monitor_ontology_proposal WHERE id=? AND status='candidate'",
+                          (pid,)).fetchone()
+        if not row:
+            continue
+        try:
+            p = json.loads(row['payload_json'] or '{}')
+        except Exception:
+            p = {}
+        p['agent'] = agent
+        con.execute('UPDATE monitor_ontology_proposal SET payload_json=? WHERE id=?',
+                    (json.dumps(p, ensure_ascii=False), pid))
     con.commit()
     return dict(items=len(items), **out)
 

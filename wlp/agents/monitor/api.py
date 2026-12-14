@@ -133,6 +133,10 @@ def _oag(app, method, path, q, body, headers, basic_ok):
             if path == '/api/oag/v1/ontology/graph':
                 return _envelope(OAGENT.graph(con, status=_q1(q, 'status', 'accepted'),
                                               limit=int(_q1(q, 'limit', 500))))
+            if path == '/api/oag/v1/ontology/visual':
+                return _envelope(OAGENT.visual_graph(con, status=_q1(q, 'status', 'all'),
+                                                     max_chains=int(_q1(q, 'chains', 8)),
+                                                     chain=_q1(q, 'chain')))
             if path == '/api/oag/v1/alignment':
                 return _envelope(dict(rows=ALIGN.list_all(con, status=_q1(q, 'status'), chain=_q1(q, 'chain'),
                                                           limit=int(_q1(q, 'limit', 200))), summary=ALIGN.summary(con)))
@@ -231,6 +235,7 @@ def _openapi() -> dict:
                     'GET /api/oag/v1/hypotheses',
                     'GET /api/oag/v1/ontology/candidates?kind=&status=',
                     'GET /api/oag/v1/ontology/graph?status=accepted|proposed|all',
+                    'GET /api/oag/v1/ontology/visual?status=all&chains=8',
                     'GET /api/oag/v1/alignment?status=&chain=',
                 ],
                 mcp_tools=['search_industry_dynamics', 'get_industry_dynamic', 'list_industry_chains',
@@ -359,6 +364,14 @@ def _monitor(app, method, path, q, body):
                 try:
                     return OAGENT.graph(con, status=_q1(q, 'status', 'accepted'),
                                         limit=int(_q1(q, 'limit', 500)))
+                finally:
+                    con.close()
+            if path == '/api/monitor/ontology/visual':
+                con = _write_con(app)
+                try:
+                    return OAGENT.visual_graph(con, status=_q1(q, 'status', 'all'),
+                                               max_chains=int(_q1(q, 'chains', 8)),
+                                               chain=_q1(q, 'chain'))
                 finally:
                     con.close()
             if path == '/api/monitor/alignment':

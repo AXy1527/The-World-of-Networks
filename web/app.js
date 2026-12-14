@@ -33,7 +33,7 @@
     mon: { tab: 'overview', q: '', from: '', to: '', board: '', track: '', chain: '', category: '', impact: '', origin: '', node: '', days: 30,
       cursor: null, nextCursor: null, selected: null, chainNo: null, briefId: null, newKey: null,
       ask: null, askScope: {}, askQ: '', subMsg: null, cog: 'coverage',
-      evo: 'proposals', evoKind: '', evoStatus: 'candidate' } };
+      evo: 'proposals', evoKind: '', evoStatus: 'candidate', evoSel: null, evoSelChain: null } };
   const cache = async (k, f) => (S.cache[k] = S.cache[k] || (await f()));
   const invalidate = (...ks) => { if (!ks.length) S.cache = {}; else ks.forEach((k) => delete S.cache[k]); };
 
@@ -593,7 +593,7 @@
     else if (M.tab === 'assistant') body = await monAssistant(chains);
     else if (M.tab === 'subscriptions') body = await monSubscriptions(chains);
     else if (M.tab === 'impact') body = await monImpact();
-    else if (M.tab === 'evolution') body = await monEvolution();
+    else if (M.tab === 'evolution') body = await monEvolution(chains);
     else if (M.tab === 'cognition') body = await monCognition(chains);
     else body = await monRuns(chains);
     return head('var(--event)', '态势感知 · 本体驱动', 'AI 态势监测',
@@ -829,20 +829,123 @@
   const EVO_KINDS = [['', '全部'], ['term', '术语'], ['entity', '实体'], ['relation', '关系'], ['node', '链节点'], ['trend', '技术趋势']];
   const EVO_LABEL = { term: '术语', entity: '实体', relation: '关系', node: '链节点', trend: '技术趋势' };
 
-  async function monEvolution() {
+  function evoGraphSVG(d) {
+    const W = 1200;
+    const cut = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; };
+    const groups = {};
+    (d.nodes || []).forEach((n) => (groups[n.group] = groups[n.group] || []).push(n));
+    const pos = {}, parts = [];
+    const catRank = (c) => /材料|组件|供给/.test(c || '') ? 0 : /设备|集成|软件|技术|设计/.test(c || '') ? 1
+      : /重点产品/.test(c || '') ? 2 : /服务|部署|应用/.test(c || '') ? 3 : 9;
+    const catColor = (c) => /材料|组件|供给/.test(c || '') ? '#EAF1F7' : /设备|集成|软件|技术|设计/.test(c || '') ? '#EAF5F2'
+      : /重点产品/.test(c || '') ? '#EFECF8' : /服务|部署|应用/.test(c || '') ? '#EAF5EF' : '#F2F4F7';
+    let y = 26;
+    (d.chains || []).forEach((c) => {
+      const g = groups[c.group] || [];
+      const existing = g.filter((n) => n.type === 'chain_node')
+        .sort((a, b) => catRank(a.category) - catRank(b.category) || a.idx - b.idx);
+      const news = g.filter((n) => n.type !== 'chain_node');
+      const perRow = 9;
+      const rows = [];
+      for (let i = 0; i < existing.length; i += perRow) rows.push(existing.slice(i, i + perRow));
+      const gap = (W - 180) / Math.max(1, Math.min(perRow, existing.length) - 1);
+      rows.forEach((row, ri) => row.forEach((n, i) => { pos[n.id] = { x: 90 + i * gap, y: 0 }; }));
+      // 新节点按“锚点 x”排序后放进上方网格，避免相互压住
+      const newsSorted = news.slice().sort((a, b) => {
+        const ax = (n) => {
+          const xs = (d.edges || []).filter((e) => (e.source === n.id || e.target === n.id) && pos[e.source === n.id ? e.target : e.source])
+            .map((e) => pos[e.source === n.id ? e.target : e.source].x);
+          return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : -1;
+        };
+        return ax(a) - ax(b) || String(a.name).localeCompare(String(b.name));
+      });
+      const propRows = Math.max(1, Math.ceil(newsSorted.length / 6));
+      const rowY = y + 150 + propRows * 64;
+      rows.forEach((row, ri) => row.forEach((n, i) => { pos[n.id].y = rowY + ri * 84; }));
+      const cols = Math.min(6, Math.max(1, newsSorted.length));
+      newsSorted.forEach((n, i) => {
+        const col = i % cols, line = Math.floor(i / cols);
+        const x = newsSorted.length === 1 ? W / 2 : 100 + col * ((W - 200) / Math.max(1, cols - 1));
+        pos[n.id] = { x, y: rowY - 100 - line * 64 };
+      });
+      parts.push(`<text class="evo-g-title" x="24" y="${y + 18}">${esc(c.name)}</text>` +
+        `<text class="evo-g-sub" x="24" y="${y + 36}">${esc(c.board || '')} · ${esc(c.track || '')} · 现有节点 ${c.node_count} · 新增候选 ${c.new_count}</text>`);
+      y += 150 + propRows * 64 + 40 + Math.max(0, rows.length - 1) * 84 + 84;
+    });
+    const relNodes = groups['relations'] || [];
+    if (relNodes.length) {
+      const rY = y + 86;
+      relNodes.forEach((n, i) => { pos[n.id] = { x: 170 + (i % 3) * 420, y: rY + Math.floor(i / 3) * 96 }; });
+      parts.push(`<text class="evo-g-title" x="24" y="${y + 24}">企业关系</text>` +
+        `<text class="evo-g-sub" x="24" y="${y + 42}">Agent 从资讯中规范化的供应 / 合作 / 投资关系</text>`);
+      y += 100 + Math.ceil(relNodes.length / 3) * 96;
+    }
+    const H = Math.max(320, y + 40);
+    const edgeSvg = (d.edges || []).map((e) => {
+      const a = pos[e.source], b = pos[e.target];
+      if (!a || !b) return '';
+      const seq = e.kind === 'chain_seq';
+      if (seq && a.y !== b.y) return '';
+      const color = e.kind === 'upstream' ? '#B07A2A' : e.kind === 'downstream' ? '#4E7A9A'
+        : e.kind === 'belongs' ? '#7B5EA7' : e.kind === 'relation' ? '#8A6D3B' : '#D8DEE8';
+      return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${color}" stroke-width="${seq ? 1.1 : 1.8}"` +
+        `${seq ? '' : ' stroke-dasharray="5 4" marker-end="url(#evoArrow)"'} opacity="${seq ? 0.65 : 0.9}">` +
+        `<title>${esc(e.relation)}${e.confidence != null ? ' · ' + e.confidence : ''}</title></line>`;
+    }).join('');
+    const nodeSvg = (d.nodes || []).filter((n) => pos[n.id]).map((n) => {
+      const p = pos[n.id];
+      if (n.type === 'chain_node') {
+        const fill = catColor(n.category);
+        return `<g class="evo-g-node" transform="translate(${p.x},${p.y})"><rect x="-58" y="-23" width="116" height="46" rx="9" fill="${fill}" stroke="#D5DCE6"/>` +
+          `<text text-anchor="middle" y="2" class="evo-g-label">${esc(cut(n.name, 9))}</text><text text-anchor="middle" y="16" class="evo-g-cat">${esc(n.category || '')}</text>` +
+          `<title>${esc(n.full || n.name)}</title></g>`;
+      }
+      if (n.type === 'entity') {
+        return `<g class="evo-g-node" transform="translate(${p.x},${p.y})"><rect x="-86" y="-19" width="172" height="38" rx="19" fill="#F5F2FA" stroke="#C9BEE0" stroke-dasharray="4 3"/>` +
+          `<text text-anchor="middle" y="4" class="evo-g-label">${esc(cut(n.name, 12))}</text><title>${esc(n.name)}</title></g>`;
+      }
+      const accepted = n.status === 'accepted';
+      return `<g class="evo-g-node evo-g-new" data-mon-evo-node="${esc(n.id)}" transform="translate(${p.x},${p.y})">` +
+        `<rect x="-82" y="-27" width="164" height="54" rx="12" fill="${accepted ? '#E7F4EC' : '#FBF7E8'}" stroke="${accepted ? '#79A98B' : '#C9A85C'}" stroke-width="1.8"${accepted ? '' : ' stroke-dasharray="6 4"'}/>` +
+        `<text text-anchor="middle" y="0" class="evo-g-label">${esc(cut(n.name, 12))}</text>` +
+        `<text text-anchor="middle" y="16" class="evo-g-cat">${n.kind === 'entity' ? '新实体' : '新链节点'} · ${accepted ? '已入图' : '待审'}</text>` +
+        `<title>${esc(n.definition || n.name)}</title></g>`;
+    }).join('');
+    return `<svg class="evo-g-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><defs><marker id="evoArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B9A27F"/></marker></defs>${edgeSvg}${nodeSvg}${parts.join('')}</svg>`;
+  }
+
+  async function monEvolution(chains) {
     const M = S.mon;
     const tabs = [['proposals', '演化提案'], ['graph', '演化图谱'], ['alignment', '路线图对齐']];
     const bar = `<div class="mon-tabs" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button class="${M.evo === k ? 'on' : ''}" data-mon-evo-tab="${k}">${l}</button>`).join('')}</div>`;
     if (M.evo === 'graph') {
-      const d = await api('/monitor/ontology/graph?status=all&limit=500');
-      const sum = d.summary || {};
+      const chainId = M.evoSelChain || '';
+      const [d, e] = await Promise.all([
+        api('/monitor/ontology/visual?status=all&chains=8' + (chainId ? '&chain=' + chainId : '')),
+        api('/monitor/ontology/graph?status=all&limit=500'),
+      ]);
+      const sum = e.summary || {};
       const by = sum.by_status || {};
-      const rows = (d.edges || []).map((x) => `<tr><td><b>${esc(x.from_name)}</b><div class="muted xs">${esc(x.from_type)}</div></td><td class="sm">${esc(x.relation)}<div class="muted xs">${esc(x.source || '')}</div></td><td><b>${esc(x.to_name)}</b><div class="muted xs">${esc(x.to_type)}</div></td><td class="num tn">${x.confidence}</td><td>${x.status === 'accepted' ? '<span class="pill ok">已入图</span>' : x.status === 'proposed' ? '<span class="pill warn">待确认</span>' : '<span class="pill neg">已驳回</span>'}</td></tr>`).join('');
+      const vsum = d.summary || {};
+      const pending = (d.nodes || []).filter((n) => (n.type === 'new_node' || n.type === 'new_entity') && n.status === 'candidate').length;
+      const accepted = (d.nodes || []).filter((n) => (n.type === 'new_node' || n.type === 'new_entity') && n.status === 'accepted').length;
+      const sel = M.evoSel ? (d.nodes || []).find((n) => n.id === M.evoSel) : null;
+      const selDetail = sel ? `<div class="card evo-g-detail"><h3>${esc(sel.name)}<small>${sel.kind === 'entity' ? '新实体' : '新链节点'} · ${sel.status === 'accepted' ? '已入图' : '待审'}${sel.confidence != null ? ' · 置信度 ' + sel.confidence : ''}</small><span class="r"><button class="btn sm ghost" data-mon-evo-node="${esc(sel.id)}">关闭</button></span></h3>
+        <p class="ink2">${esc(sel.definition || '暂无定义；可点“Agent 补全”。')}</p>
+        ${sel.agent && (sel.agent.upstream || sel.agent.downstream) ? `<div class="evo-terms"><span class="muted xs">上游</span>${(sel.agent.upstream || []).map((x) => `<span class="pill">${esc(x.name || x.key)}</span>`).join('') || '<span class="muted xs">—</span>'}<span class="muted xs">下游</span>${(sel.agent.downstream || []).map((x) => `<span class="pill">${esc(x.name || x.key)}</span>`).join('') || '<span class="muted xs">—</span>'}</div>` : ''}
+        ${(sel.examples || []).length ? `<div class="muted xs" style="margin-top:6px">证据：${sel.examples.map((x) => esc(x)).join(' / ')}</div>` : ''}
+        ${sel.status === 'candidate' && sel.pid ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-mon-onto-decide="${esc(sel.pid)}|accepted">接受入图</button><button class="btn sm ghost" data-mon-onto-decide="${esc(sel.pid)}|rejected">驳回</button></div>` : ''}</div>` : '';
+      const rows = (e.edges || []).map((x) => `<tr><td><b>${esc(x.from_name)}</b><div class="muted xs">${esc(x.from_type)}</div></td><td class="sm">${esc(x.relation)}<div class="muted xs">${esc(x.source || '')}</div></td><td><b>${esc(x.to_name)}</b><div class="muted xs">${esc(x.to_type)}</div></td><td class="num tn">${x.confidence}</td><td>${x.status === 'accepted' ? '<span class="pill ok">已入图</span>' : x.status === 'proposed' ? '<span class="pill warn">待确认</span>' : '<span class="pill neg">已驳回</span>'}</td></tr>`).join('');
       const rels = Object.entries(sum.by_relation || {}).map(([k, v]) => `<span class="pill">${esc(k)} ${v}</span>`).join(' ');
-      return bar + `<div class="evo-hero"><div><h3>Agent 补全的本体演化图</h3><p class="muted sm">Agent 为新节点补定义和上下游、为实体/关系做规范化，先以“待确认”进入；人工接受或达到自动入图阈值后变“已入图”。平台核心本体不改。</p></div><button class="btn sm" data-mon-onto-agent="1">Agent 补全</button></div>
-        <div class="grid g4" style="margin:14px 0">${kpi('var(--event)', '图边', n0(sum.edges || 0), rels || '供应/合作/上游/下游/属于')}${kpi('var(--plan)', '节点', n0(sum.nodes || 0), '提案 + 链节点 + 企业')}
-        ${kpi('var(--accent)', '已入图', n0(by.accepted || 0), 'accepted')}${kpi('var(--warn)', '待确认', n0(by.proposed || 0), 'proposed')}</div>
-        <div class="card"><h3>关系边<small>${(d.edges || []).length} 条，按置信度排序</small></h3><div class="scroll" style="max-height:560px"><table><thead><tr><th>起点</th><th>关系</th><th>终点</th><th class="num">置信度</th><th>状态</th></tr></thead>${rows || '<tr><td class="empty">还没有 Agent 补全的关系边。点击右上角“Agent 补全”。</td></tr>'}</table></div></div>`;
+      return bar + `<div class="evo-hero"><div><h3>Agent 补全的本体演化图</h3><p class="muted sm">现有链节点按产业链展示；Agent 新增的节点用浅色虚线标出，接受后变浅绿。弧线是上下游/属于关系，底部是企业关系。平台核心本体不改。</p></div><button class="btn sm" data-mon-onto-agent="1">Agent 补全</button></div>
+        <div class="grid g4" style="margin:14px 0">${kpi('var(--plan)', '图上现有链节点', n0(vsum.existing_nodes || 0), '相关链或所选链')}${kpi('var(--warn)', '待审新节点', n0(pending), '浅色虚线')}
+        ${kpi('var(--accent)', '已入图新节点', n0(accepted), '浅绿')}${kpi('var(--event)', '图边', n0(vsum.edges || 0), rels || '上下游/属于/企业关系')}</div>
+        <div class="card"><h3>本体演化图<small>${chainId ? '单链视图' : '最多显示 ' + (d.chains || []).length + ' 条相关链'} · ${n0(vsum.unenriched || 0)} 个候选待补全未上图 · ${n0(vsum.unresolved || 0)} 个未定位</small><span class="r"><select id="evoChain" style="width:280px"><option value="">自动（有候选的链）</option>${((chains && chains.chains) || []).map((c) => `<option value="${c.no}" ${+M.evoSelChain === c.no ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></span></h3>
+        <div class="evo-g-legend"><span><i class="lg-existing"></i>现有链节点</span><span><i class="lg-new"></i>待审新节点</span><span><i class="lg-accepted"></i>已入图新节点</span><span><i class="lg-edge up"></i>上游/下游</span><span><i class="lg-edge rel"></i>企业关系</span><span><i class="lg-edge seq"></i>链序</span></div>
+        <div class="evo-g-wrap">${(d.nodes || []).length ? evoGraphSVG(d) : '<div class="empty" style="padding:30px">还没有可展示的演化图。先点“Agent 补全”。</div>'}</div>
+        <div class="muted xs" style="margin-top:8px">点浅色新节点可查看定义和上下游；接受/驳回会同步更新图边。</div></div>
+        ${selDetail}
+        <div class="card" style="margin-top:14px"><h3>关系边<small>${(e.edges || []).length} 条，按置信度排序</small></h3><div class="scroll" style="max-height:420px"><table><thead><tr><th>起点</th><th>关系</th><th>终点</th><th class="num">置信度</th><th>状态</th></tr></thead>${rows || '<tr><td class="empty">还没有 Agent 补全的关系边。点击右上角“Agent 补全”。</td></tr>'}</table></div></div>`;
     }
     if (M.evo === 'alignment') {
       const d = await api('/monitor/alignment?limit=500');
@@ -993,6 +1096,7 @@
   document.addEventListener('change', (ev) => {
     const t = ev.target;
     if (t.id === 'evType') { S.ev.type = t.value; S.ev.sel = null; return render(); }
+    if (t.id === 'evoChain') { S.mon.evoSelChain = t.value ? +t.value : null; S.mon.evoSel = null; return render(); }
     if (t.dataset.plToggle) { const P = S.pl; P.sel.has(t.dataset.plToggle) ? P.sel.delete(t.dataset.plToggle) : P.sel.add(t.dataset.plToggle); return render(); }
     if (t.dataset.plRmcustom != null) { S.pl.custom.splice(+t.dataset.plRmcustom, 1); return render(); }
     const MON = { monBoard: 'board', monTrack: 'track', monChain: 'chain', monCategory: 'category', monImpact: 'impact', monOrigin: 'origin', monDays: 'days', monFrom: 'from', monTo: 'to' };
@@ -1012,7 +1116,7 @@
     if (t.id === 'monQ') { clearTimeout(monTimer); monTimer = setTimeout(() => { S.mon.q = t.value.trim(); S.mon.cursor = null; render().then(() => { const e = $('#monQ'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }); }, 300); }
   });
   document.addEventListener('click', async (ev) => {
-    const t = ev.target.closest('button,a,[data-ev],[data-plan-chain],[data-pl-node],[data-mon-item],[data-mon-chain],[data-mon-brief],[data-mon-node],.l3');
+    const t = ev.target.closest('button,a,[data-ev],[data-plan-chain],[data-pl-node],[data-mon-item],[data-mon-chain],[data-mon-brief],[data-mon-node],[data-mon-evo-node],.l3');
     if (!t || t.type === 'checkbox') return;
     const d = t.dataset;
     try {
@@ -1131,6 +1235,7 @@
       if (d.monEvoTab) { S.mon.evo = d.monEvoTab; history.replaceState(null, '', '#monitor/evolution/' + d.monEvoTab); return render(); }
       if (d.monEvoKind !== undefined) { S.mon.evoKind = d.monEvoKind || ''; return render(); }
       if (d.monEvoStatus) { S.mon.evoStatus = d.monEvoStatus; return render(); }
+      if (d.monEvoNode) { S.mon.evoSel = (S.mon.evoSel === d.monEvoNode ? null : d.monEvoNode); return render(); }
       if (d.monCovRebuild) { toast('正在重建覆盖…'); t.disabled = true; const r = await api('/monitor/coverage/rebuild', {}); toast(`覆盖重建：${r.total} 个对象`); return render(); }
       if (d.monEvRebuild) { toast('正在重建证据簇…'); t.disabled = true; const r = await api('/monitor/evidence/rebuild', {}); toast(`证据重建：${r.clusters} 簇 / ${r.conflicts} 争议`); return render(); }
       if (d.monHypBuild) { toast('正在从因果链生成假设…'); t.disabled = true; const r = await api('/monitor/hypotheses/build', {}); toast(`生成 ${r.hypotheses} 条假设`); return render(); }
@@ -1245,11 +1350,12 @@
     } catch (e) { toast('出错：' + e.message); console.error(e); if (t.tagName === 'BUTTON') t.disabled = false; }
   });
   window.WLP = { go, state: S, api, openChain, render };
-  const [hview, htab, hsub] = (location.hash || '').slice(1).split('/');
+  const [hview, htab, hsub, hchain] = (location.hash || '').slice(1).split('/');
   S.view = VIEWS[hview] ? hview : 'events';
   if (S.view === 'monitor') {
     if (htab && MON_TABS.some(([k]) => k === htab)) S.mon.tab = htab;
     if (S.mon.tab === 'evolution' && (hsub === 'proposals' || hsub === 'graph' || hsub === 'alignment')) S.mon.evo = hsub;
+    if (S.mon.tab === 'evolution' && hsub === 'graph' && hchain) S.mon.evoSelChain = +hchain || null;
   }
   render();
 })();

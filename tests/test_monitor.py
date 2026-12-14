@@ -470,6 +470,12 @@ def test_ontology_agent():
     assert len(edges) >= 2, [dict(e) for e in edges]
     g = oa.graph(CON, status='proposed')
     assert any(e['proposal_id'] == node['id'] for e in g['edges']), g['summary']
+    v = oa.visual_graph(CON, status='all')
+    assert v['chains'] and any(n['existing'] for n in v['nodes']), v['summary']
+    assert any(not n['existing'] for n in v['nodes']), v['summary']
+    assert any(e['kind'] in ('upstream', 'downstream') for e in v['edges']), v['summary']
+    v2 = oa.visual_graph(CON, chain=1)
+    assert v2['chains'][0]['no'] == 1 and any(n['type'] == 'chain_node' for n in v2['nodes']), v2['summary']
     oe.decide(CON, node['id'], 'accepted')
     assert CON.execute("SELECT 1 FROM monitor_ontology_edge WHERE proposal_id=? AND status='accepted'", (node['id'],)).fetchone()
     # 高置信度自动入图
@@ -518,6 +524,8 @@ def test_cognition_api():
     assert a['count'] >= 1 and a['summary']['total'] >= 1000, a.get('summary')
     g = app.route('GET', '/api/monitor/ontology/graph', {'status': ['accepted'], 'limit': ['50']}, {}, basic_ok=True)
     assert g['summary']['edges'] >= 1 and any(e['status'] == 'accepted' for e in g['edges']), g['summary']
+    v = app.route('GET', '/api/monitor/ontology/visual', {'status': ['all']}, {}, basic_ok=True)
+    assert v['summary']['existing_nodes'] >= 1 and v['summary']['new_nodes'] >= 1, v['summary']
 
 
 @case('不改平台 identity / world_version')
