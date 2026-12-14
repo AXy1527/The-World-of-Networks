@@ -447,15 +447,20 @@ tr.gap td { color: var(--ink-3); }
 .evo-brow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
 .evo-brow .bar { height: 8px; background: var(--sunk); border-radius: 3px; overflow: hidden; }
 .evo-brow .bar i { display: block; height: 100%; background: var(--event); border-radius: 3px; }
-.evo-g-wrap { overflow: auto; max-height: 72vh; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(180deg, #FCFCFD, #F7F8FA); }
+.evo-g-wrap { overflow: auto; max-height: 72vh; border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(circle at 30% 20%, #FFFFFF, #F5F7FA); cursor: grab; }
+.evo-g-wrap:active { cursor: grabbing; }
 .evo-g-svg { display: block; font-family: var(--f-body); }
 .evo-g-title { font-size: 17px; font-weight: 700; fill: var(--ink); }
+.evo-g-pick { cursor: pointer; }
+.evo-g-pick:hover { fill: var(--event); }
 .evo-g-sub { font-size: 11px; fill: var(--ink-3); }
-.evo-g-label { font-size: 12px; fill: var(--ink); font-weight: 600; }
-.evo-g-cat { font-size: 9.5px; fill: var(--ink-3); }
-.evo-g-node rect { transition: filter .15s ease; }
-.evo-g-node:hover rect { filter: drop-shadow(0 2px 7px rgba(0, 0, 0, .13)); }
+.evo-g-label { font-size: 10.5px; fill: var(--ink); font-weight: 600; paint-order: stroke; stroke: #FFFFFF; stroke-width: 2.5px; stroke-linejoin: round; }
+.evo-g-cat { font-size: 9px; fill: var(--ink-3); paint-order: stroke; stroke: #FFFFFF; stroke-width: 2px; stroke-linejoin: round; }
+.evo-g-node { transition: opacity .15s ease; }
+.evo-g-node circle { transition: stroke .15s ease, stroke-width .15s ease; }
+.evo-g-node:hover circle { stroke: #E91E63; stroke-width: 3.5; }
 .evo-g-new { cursor: pointer; }
+.evo-g-elabel { font-size: 9px; fill: #7A6A50; paint-order: stroke; stroke: #FFFFFF; stroke-width: 3px; stroke-linejoin: round; }
 .evo-g-legend { display: flex; gap: 14px; flex-wrap: wrap; margin: 8px 0 10px; font-size: 12px; color: var(--ink-2); }
 .evo-g-legend span { display: flex; align-items: center; gap: 6px; }
 .evo-g-legend i { width: 22px; height: 12px; border-radius: 3px; display: inline-block; }

@@ -33,7 +33,7 @@
     mon: { tab: 'overview', q: '', from: '', to: '', board: '', track: '', chain: '', category: '', impact: '', origin: '', node: '', days: 30,
       cursor: null, nextCursor: null, selected: null, chainNo: null, briefId: null, newKey: null,
       ask: null, askScope: {}, askQ: '', subMsg: null, cog: 'coverage',
-      evo: 'proposals', evoKind: '', evoStatus: 'candidate', evoSel: null, evoSelChain: null } };
+      evo: 'proposals', evoKind: '', evoStatus: 'candidate', evoSel: null, evoSelChain: null, evoSvgLabels: false, evoSvgNodeLabels: false } };
   const cache = async (k, f) => (S.cache[k] = S.cache[k] || (await f()));
   const invalidate = (...ks) => { if (!ks.length) S.cache = {}; else ks.forEach((k) => delete S.cache[k]); };
 
@@ -829,89 +829,212 @@
   const EVO_KINDS = [['', '全部'], ['term', '术语'], ['entity', '实体'], ['relation', '关系'], ['node', '链节点'], ['trend', '技术趋势']];
   const EVO_LABEL = { term: '术语', entity: '实体', relation: '关系', node: '链节点', trend: '技术趋势' };
 
-  function evoGraphSVG(d) {
-    const W = 1200;
+  function evoGraphSVG(d, showLabels, showNodeLabels) {
     const cut = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; };
-    const groups = {};
-    (d.nodes || []).forEach((n) => (groups[n.group] = groups[n.group] || []).push(n));
-    const pos = {}, parts = [];
-    const catRank = (c) => /材料|组件|供给/.test(c || '') ? 0 : /设备|集成|软件|技术|设计/.test(c || '') ? 1
-      : /重点产品/.test(c || '') ? 2 : /服务|部署|应用/.test(c || '') ? 3 : 9;
-    const catColor = (c) => /材料|组件|供给/.test(c || '') ? '#EAF1F7' : /设备|集成|软件|技术|设计/.test(c || '') ? '#EAF5F2'
-      : /重点产品/.test(c || '') ? '#EFECF8' : /服务|部署|应用/.test(c || '') ? '#EAF5EF' : '#F2F4F7';
-    let y = 26;
-    (d.chains || []).forEach((c) => {
-      const g = groups[c.group] || [];
-      const existing = g.filter((n) => n.type === 'chain_node')
-        .sort((a, b) => catRank(a.category) - catRank(b.category) || a.idx - b.idx);
-      const news = g.filter((n) => n.type !== 'chain_node');
-      const perRow = 9;
-      const rows = [];
-      for (let i = 0; i < existing.length; i += perRow) rows.push(existing.slice(i, i + perRow));
-      const gap = (W - 180) / Math.max(1, Math.min(perRow, existing.length) - 1);
-      rows.forEach((row, ri) => row.forEach((n, i) => { pos[n.id] = { x: 90 + i * gap, y: 0 }; }));
-      // 新节点按“锚点 x”排序后放进上方网格，避免相互压住
-      const newsSorted = news.slice().sort((a, b) => {
-        const ax = (n) => {
-          const xs = (d.edges || []).filter((e) => (e.source === n.id || e.target === n.id) && pos[e.source === n.id ? e.target : e.source])
-            .map((e) => pos[e.source === n.id ? e.target : e.source].x);
-          return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : -1;
-        };
-        return ax(a) - ax(b) || String(a.name).localeCompare(String(b.name));
-      });
-      const propRows = Math.max(1, Math.ceil(newsSorted.length / 6));
-      const rowY = y + 150 + propRows * 64;
-      rows.forEach((row, ri) => row.forEach((n, i) => { pos[n.id].y = rowY + ri * 84; }));
-      const cols = Math.min(6, Math.max(1, newsSorted.length));
-      newsSorted.forEach((n, i) => {
-        const col = i % cols, line = Math.floor(i / cols);
-        const x = newsSorted.length === 1 ? W / 2 : 100 + col * ((W - 200) / Math.max(1, cols - 1));
-        pos[n.id] = { x, y: rowY - 100 - line * 64 };
-      });
-      parts.push(`<text class="evo-g-title" x="24" y="${y + 18}">${esc(c.name)}</text>` +
-        `<text class="evo-g-sub" x="24" y="${y + 36}">${esc(c.board || '')} · ${esc(c.track || '')} · 现有节点 ${c.node_count} · 新增候选 ${c.new_count}</text>`);
-      y += 150 + propRows * 64 + 40 + Math.max(0, rows.length - 1) * 84 + 84;
+    const rng = (seed) => { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
+    const R = rng(17);
+    const nodes = (d.nodes || []).map((n, i) => Object.assign({}, n, {
+      idx: i,
+      r: n.type === 'chain_node' ? 8 + Math.min(7, (n.share || 0) / 14) : n.type === 'entity' ? 7 : 13,
+    }));
+    if (!nodes.length) return '';
+    const index = new Map(nodes.map((n, i) => [n.id, i]));
+    const edges = (d.edges || []).filter((e) => index.has(e.source) && index.has(e.target));
+    const chains = d.chains || [];
+    const cols = chains.length <= 4 ? Math.min(2, Math.max(1, chains.length)) : 3;
+    const rows = Math.max(1, Math.ceil(chains.length / cols));
+    const relPresent = nodes.some((n) => n.group === 'relations');
+    const W = 1200;
+    const usableH = rows * 360;
+    const H = Math.max(620, 160 + usableH + (relPresent ? 260 : 80));
+    const centers = {};
+    chains.forEach((c, i) => {
+      const col = i % cols, row = Math.floor(i / cols);
+      centers[c.group] = { x: (col + 0.5) * W / cols, y: 160 + (row + 0.5) * 360 };
     });
-    const relNodes = groups['relations'] || [];
-    if (relNodes.length) {
-      const rY = y + 86;
-      relNodes.forEach((n, i) => { pos[n.id] = { x: 170 + (i % 3) * 420, y: rY + Math.floor(i / 3) * 96 }; });
-      parts.push(`<text class="evo-g-title" x="24" y="${y + 24}">企业关系</text>` +
-        `<text class="evo-g-sub" x="24" y="${y + 42}">Agent 从资讯中规范化的供应 / 合作 / 投资关系</text>`);
-      y += 100 + Math.ceil(relNodes.length / 3) * 96;
+    const slots = {};
+    chains.forEach((c) => {
+      const cx = centers[c.group].x, cy = centers[c.group].y;
+      slots[c.group] = { x1: cx - W / cols / 2 + 34, x2: cx + W / cols / 2 - 34,
+                         y1: cy - 130, y2: cy + 130 };
+    });
+    const relCenter = { x: W / 2, y: H - 130 };
+    nodes.forEach((n) => {
+      const c = n.group === 'relations' ? relCenter : (centers[n.group] || { x: W / 2, y: H / 2 });
+      n.x = c.x + (R() - 0.5) * 160;
+      n.y = c.y + (R() - 0.5) * 110;
+    });
+    // 新节点尽量落在它连接到的现有节点附近
+    nodes.filter((n) => n.type === 'new_node' || n.type === 'new_entity').forEach((n) => {
+      const nb = edges.filter((e) => e.source === n.id || e.target === n.id)
+        .map((e) => nodes[index.get(e.source === n.id ? e.target : e.source)])
+        .filter((x) => x && x.type === 'chain_node');
+      if (nb.length) {
+        n.x = nb.reduce((s, x) => s + x.x, 0) / nb.length + (R() - 0.5) * 50;
+        n.y = nb.reduce((s, x) => s + x.y, 0) / nb.length - 44 - R() * 30;
+      }
+    });
+    const links = edges.map((e) => ({
+      s: index.get(e.source), t: index.get(e.target), e,
+      ideal: e.kind === 'chain_seq' ? 64 : e.kind === 'relation' ? 130 : 96,
+      strength: e.kind === 'chain_seq' ? 0.035 : 0.055,
+    }));
+    // 轻量力导向：链簇引力 + 斥力 + 碰撞 + 边弹簧（确定性，不依赖第三方库）
+    for (let it = 0; it < 320; it++) {
+      const alpha = 1 - it / 320;
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        const c = a.group === 'relations' ? relCenter : (centers[a.group] || { x: W / 2, y: H / 2 });
+        const pull = a.type === 'chain_node' ? 0.004 : 0.012;
+        a.x += (c.x - a.x) * pull * alpha;
+        a.y += (c.y - a.y) * pull * alpha;
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j];
+          let dx = b.x - a.x, dy = b.y - a.y;
+          const d2 = dx * dx + dy * dy || 0.01, dist = Math.sqrt(d2);
+          const rep = 14000 / d2 * alpha;
+          dx /= dist; dy /= dist;
+          a.x -= dx * rep; a.y -= dy * rep; b.x += dx * rep; b.y += dy * rep;
+          const min = a.r + b.r + ((a.type === 'chain_node' && b.type === 'chain_node') ? 40
+            : (a.type !== 'chain_node' && b.type !== 'chain_node') ? 88 : 62);
+          if (dist < min) {
+            const push = (min - dist) / 2 * 0.7;
+            a.x -= dx * push; a.y -= dy * push; b.x += dx * push; b.y += dy * push;
+          }
+        }
+      }
+      links.forEach((l) => {
+        const a = nodes[l.s], b = nodes[l.t];
+        let dx = b.x - a.x, dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 0.01;
+        const force = (dist - l.ideal) / dist * l.strength * alpha;
+        a.x += dx * force; a.y += dy * force;
+        b.x -= dx * force; b.y -= dy * force;
+      });
+      nodes.forEach((n) => {
+        const s = slots[n.group];
+        if (s) {
+          n.x = Math.max(s.x1, Math.min(s.x2, n.x));
+          n.y = Math.max(s.y1, Math.min(s.y2, n.y));
+        } else {
+          n.x = Math.max(40, Math.min(W - 40, n.x));
+          n.y = Math.max(50, Math.min(H - 30, n.y));
+        }
+      });
     }
-    const H = Math.max(320, y + 40);
-    const edgeSvg = (d.edges || []).map((e) => {
-      const a = pos[e.source], b = pos[e.target];
+    const catColor = (c) => /材料|组件|供给/.test(c || '') ? '#DCE9F5' : /设备|集成|软件|技术|设计/.test(c || '') ? '#DDF0EA'
+      : /重点产品/.test(c || '') ? '#E7E2F5' : /服务|部署|应用/.test(c || '') ? '#E2F0E2' : '#EEF0F3';
+    const edgeColor = (k) => k === 'upstream' ? '#C08A3E' : k === 'downstream' ? '#4E7A9A'
+      : k === 'belongs' ? '#8B6BB1' : k === 'relation' ? '#9A7B4F' : '#D8DEE8';
+    const edgeSvg = edges.map((e, i) => {
+      const a = nodes[index.get(e.source)], b = nodes[index.get(e.target)];
       if (!a || !b) return '';
       const seq = e.kind === 'chain_seq';
-      if (seq && a.y !== b.y) return '';
-      const color = e.kind === 'upstream' ? '#B07A2A' : e.kind === 'downstream' ? '#4E7A9A'
-        : e.kind === 'belongs' ? '#7B5EA7' : e.kind === 'relation' ? '#8A6D3B' : '#D8DEE8';
-      return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${color}" stroke-width="${seq ? 1.1 : 1.8}"` +
-        `${seq ? '' : ' stroke-dasharray="5 4" marker-end="url(#evoArrow)"'} opacity="${seq ? 0.65 : 0.9}">` +
-        `<title>${esc(e.relation)}${e.confidence != null ? ' · ' + e.confidence : ''}</title></line>`;
+      const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 1;
+      const off = seq ? 0 : (i % 2 ? 1 : -1) * Math.min(42, 10 + dist * 0.08);
+      const cx = (a.x + b.x) / 2 - dy / dist * off, cy = (a.y + b.y) / 2 + dx / dist * off;
+      const path = seq ? `M${a.x},${a.y} L${b.x},${b.y}` : `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`;
+      const marker = seq ? '' : ` marker-end="url(#evoArrow-${e.kind})"`;
+      const label = showLabels && !seq ? `<text class="evo-g-elabel" x="${(a.x + 2 * cx + b.x) / 4}" y="${(a.y + 2 * cy + b.y) / 4 - 4}" text-anchor="middle">${esc(cut(e.relation, 8))}</text>` : '';
+      return `<path d="${path}" fill="none" stroke="${edgeColor(e.kind)}" stroke-width="${seq ? 1 : 1.5}"${seq ? '' : ' stroke-dasharray="5 4"'} opacity="${seq ? 0.55 : 0.8}"${marker}><title>${esc(e.relation)}${e.confidence != null ? ' · ' + e.confidence : ''}</title></path>${label}`;
     }).join('');
-    const nodeSvg = (d.nodes || []).filter((n) => pos[n.id]).map((n) => {
-      const p = pos[n.id];
+    const nodeSvg = nodes.map((n) => {
       if (n.type === 'chain_node') {
-        const fill = catColor(n.category);
-        return `<g class="evo-g-node" transform="translate(${p.x},${p.y})"><rect x="-58" y="-23" width="116" height="46" rx="9" fill="${fill}" stroke="#D5DCE6"/>` +
-          `<text text-anchor="middle" y="2" class="evo-g-label">${esc(cut(n.name, 9))}</text><text text-anchor="middle" y="16" class="evo-g-cat">${esc(n.category || '')}</text>` +
-          `<title>${esc(n.full || n.name)}</title></g>`;
+        const side = n.idx % 2 ? -1 : 1;
+        const label = showNodeLabels ? `<text class="evo-g-label" x="${side * (n.r + 4)}" y="3.5" text-anchor="${side > 0 ? 'start' : 'end'}">${esc(cut(n.name, 8))}</text>` : '';
+        return `<g class="evo-g-node" transform="translate(${n.x},${n.y})"><circle r="${n.r.toFixed(1)}" fill="${catColor(n.category)}" stroke="#FFFFFF" stroke-width="2"/>` +
+          `${label}<title>${esc(n.full || n.name)}</title></g>`;
       }
       if (n.type === 'entity') {
-        return `<g class="evo-g-node" transform="translate(${p.x},${p.y})"><rect x="-86" y="-19" width="172" height="38" rx="19" fill="#F5F2FA" stroke="#C9BEE0" stroke-dasharray="4 3"/>` +
-          `<text text-anchor="middle" y="4" class="evo-g-label">${esc(cut(n.name, 12))}</text><title>${esc(n.name)}</title></g>`;
+        return `<g class="evo-g-node" transform="translate(${n.x},${n.y})"><circle r="${n.r.toFixed(1)}" fill="#F0EBF8" stroke="#C9BEE0" stroke-width="1.5" stroke-dasharray="3 2"/>` +
+          `<text class="evo-g-label" x="${n.r + 4}" y="3.5">${esc(cut(n.name, 10))}</text><title>${esc(n.name)}</title></g>`;
       }
       const accepted = n.status === 'accepted';
-      return `<g class="evo-g-node evo-g-new" data-mon-evo-node="${esc(n.id)}" transform="translate(${p.x},${p.y})">` +
-        `<rect x="-82" y="-27" width="164" height="54" rx="12" fill="${accepted ? '#E7F4EC' : '#FBF7E8'}" stroke="${accepted ? '#79A98B' : '#C9A85C'}" stroke-width="1.8"${accepted ? '' : ' stroke-dasharray="6 4"'}/>` +
-        `<text text-anchor="middle" y="0" class="evo-g-label">${esc(cut(n.name, 12))}</text>` +
-        `<text text-anchor="middle" y="16" class="evo-g-cat">${n.kind === 'entity' ? '新实体' : '新链节点'} · ${accepted ? '已入图' : '待审'}</text>` +
+      const fill = accepted ? '#DDF0E3' : '#FBF3D8';
+      const stroke = accepted ? '#6F9E81' : '#C9A85C';
+      const side = n.idx % 2 ? -1 : 1;
+      return `<g class="evo-g-node evo-g-new" data-mon-evo-node="${esc(n.id)}" transform="translate(${n.x},${n.y})">` +
+        `<circle r="${n.r + 7}" fill="${accepted ? '#6F9E81' : '#C9A85C'}" opacity="0.13"/>` +
+        `<circle r="${n.r}" fill="${fill}" stroke="${stroke}" stroke-width="2"${accepted ? '' : ' stroke-dasharray="4 3"'}/>` +
+        `<text class="evo-g-label" x="${side * (n.r + 6)}" y="3" text-anchor="${side > 0 ? 'start' : 'end'}" font-weight="700">${esc(cut(n.name, 11))}</text>` +
+        `<text class="evo-g-cat" x="${side * (n.r + 6)}" y="16" text-anchor="${side > 0 ? 'start' : 'end'}">${n.kind === 'entity' ? '新实体' : '新链节点'} · ${accepted ? '已入图' : '待审'}</text>` +
         `<title>${esc(n.definition || n.name)}</title></g>`;
     }).join('');
-    return `<svg class="evo-g-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><defs><marker id="evoArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B9A27F"/></marker></defs>${edgeSvg}${nodeSvg}${parts.join('')}</svg>`;
+    const clusterBg = chains.map((c) => {
+      const s = slots[c.group];
+      return `<rect x="${s.x1 - 16}" y="${s.y1 - 42}" width="${s.x2 - s.x1 + 32}" height="${s.y2 - s.y1 + 54}" rx="18" fill="rgba(255,255,255,0.55)" stroke="#E4E8EF" stroke-dasharray="5 4"/>`;
+    }).join('') + (relPresent ? `<rect x="100" y="${H - 250}" width="${W - 200}" height="220" rx="18" fill="rgba(255,255,255,0.5)" stroke="#E8E2F0" stroke-dasharray="5 4"/>` : '');
+    const clusterText = chains.map((c) => {
+      const s = slots[c.group];
+      return `<text class="evo-g-title evo-g-pick" data-evo-chain-pick="${c.no}" x="${s.x1}" y="${s.y1 - 24}">${esc(c.name)}</text>` +
+        `<text class="evo-g-sub" data-evo-chain-pick="${c.no}" x="${s.x1}" y="${s.y1 - 8}">${esc(c.board || '')} · ${esc(c.track || '')} · 现有 ${c.node_count} · 新增 ${c.new_count}</text>`;
+    }).join('') + (relPresent ? `<text class="evo-g-title" x="120" y="${H - 258}">企业关系</text>` : '');
+    const markers = ['upstream', 'downstream', 'belongs', 'relation'].map((k) =>
+      `<marker id="evoArrow-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${edgeColor(k)}"/></marker>`).join('');
+    return `<svg id="evoGraphSvg" class="evo-g-svg" data-w="${W}" data-h="${H}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><defs>${markers}</defs><g class="evo-zoom">${clusterBg}${edgeSvg}${nodeSvg}${clusterText}</g></svg>`;
+  }
+
+  function bindEvoGraph() {
+    const svg = document.getElementById('evoGraphSvg');
+    if (!svg) return;
+    const g = svg.querySelector('.evo-zoom');
+    if (!g) return;
+    const wrap = svg.closest('.evo-g-wrap') || svg.parentElement;
+    const W = +svg.dataset.w || 1200, H = +svg.dataset.h || 800;
+    let k = 1, tx = 0, ty = 0;
+    const apply = () => g.setAttribute('transform', `translate(${tx},${ty}) scale(${k})`);
+    const fit = () => {
+      const cw = wrap.clientWidth || 1000, ch = wrap.clientHeight || 600;
+      k = Math.max(0.2, Math.min(1, (cw - 16) / W));
+      tx = (cw - W * k) / 2;
+      ty = H * k <= ch - 16 ? (ch - H * k) / 2 : 0;
+      apply();
+    };
+    const fitAll = () => {
+      const cw = wrap.clientWidth || 1000, ch = wrap.clientHeight || 600;
+      k = Math.max(0.15, Math.min(1, (cw - 16) / W, (ch - 16) / H));
+      tx = (cw - W * k) / 2;
+      ty = (ch - H * k) / 2;
+      apply();
+    };
+    fit();
+    svg.addEventListener('wheel', (ev) => {
+      ev.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+      const nk = Math.max(0.15, Math.min(4, k * (ev.deltaY < 0 ? 1.12 : 0.9)));
+      tx = mx - (mx - tx) * nk / k;
+      ty = my - (my - ty) * nk / k;
+      k = nk;
+      apply();
+    }, { passive: false });
+    let drag = null;
+    svg.addEventListener('pointerdown', (ev) => {
+      if (ev.target.closest('[data-mon-evo-node],[data-evo-chain-pick]')) return;
+      drag = { x: ev.clientX, y: ev.clientY, tx, ty };
+      svg.setPointerCapture(ev.pointerId);
+    });
+    svg.addEventListener('pointermove', (ev) => {
+      if (!drag) return;
+      tx = drag.tx + ev.clientX - drag.x;
+      ty = drag.ty + ev.clientY - drag.y;
+      apply();
+    });
+    const end = () => { drag = null; };
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
+    wrap.querySelectorAll('[data-evo-zoom]').forEach((btn) => btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const dir = btn.dataset.evoZoom;
+      if (dir === 'fit') return fit();
+      if (dir === 'all') return fitAll();
+      const cw = wrap.clientWidth / 2, ch = wrap.clientHeight / 2;
+      const nk = Math.max(0.15, Math.min(4, k * (dir === 'in' ? 1.2 : 0.83)));
+      tx = cw - (cw - tx) * nk / k;
+      ty = ch - (ch - ty) * nk / k;
+      k = nk;
+      apply();
+    }));
   }
 
   async function monEvolution(chains) {
@@ -921,7 +1044,7 @@
     if (M.evo === 'graph') {
       const chainId = M.evoSelChain || '';
       const [d, e] = await Promise.all([
-        api('/monitor/ontology/visual?status=all&chains=8' + (chainId ? '&chain=' + chainId : '')),
+        api('/monitor/ontology/visual?status=all&chains=4' + (chainId ? '&chain=' + chainId : '')),
         api('/monitor/ontology/graph?status=all&limit=500'),
       ]);
       const sum = e.summary || {};
@@ -940,10 +1063,10 @@
       return bar + `<div class="evo-hero"><div><h3>Agent 补全的本体演化图</h3><p class="muted sm">现有链节点按产业链展示；Agent 新增的节点用浅色虚线标出，接受后变浅绿。弧线是上下游/属于关系，底部是企业关系。平台核心本体不改。</p></div><button class="btn sm" data-mon-onto-agent="1">Agent 补全</button></div>
         <div class="grid g4" style="margin:14px 0">${kpi('var(--plan)', '图上现有链节点', n0(vsum.existing_nodes || 0), '相关链或所选链')}${kpi('var(--warn)', '待审新节点', n0(pending), '浅色虚线')}
         ${kpi('var(--accent)', '已入图新节点', n0(accepted), '浅绿')}${kpi('var(--event)', '图边', n0(vsum.edges || 0), rels || '上下游/属于/企业关系')}</div>
-        <div class="card"><h3>本体演化图<small>${chainId ? '单链视图' : '最多显示 ' + (d.chains || []).length + ' 条相关链'} · ${n0(vsum.unenriched || 0)} 个候选待补全未上图 · ${n0(vsum.unresolved || 0)} 个未定位</small><span class="r"><select id="evoChain" style="width:280px"><option value="">自动（有候选的链）</option>${((chains && chains.chains) || []).map((c) => `<option value="${c.no}" ${+M.evoSelChain === c.no ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></span></h3>
+        <div class="card"><h3>本体演化图<small>${chainId ? '单链视图' : '最多显示 ' + (d.chains || []).length + ' 条相关链'} · ${n0(vsum.unenriched || 0)} 个候选待补全未上图 · ${n0(vsum.unresolved || 0)} 个未定位</small><span class="r"><label class="kg-ck"><input type="checkbox" data-evo-labels="1" ${M.evoSvgLabels ? 'checked' : ''}> 关系标签</label><label class="kg-ck"><input type="checkbox" data-evo-node-labels="1" ${M.evoSvgNodeLabels ? 'checked' : ''}> 现有节点名</label><button class="btn sm" data-evo-zoom="out">−</button><button class="btn sm" data-evo-zoom="in">＋</button><button class="btn sm" data-evo-zoom="fit">宽度</button><button class="btn sm" data-evo-zoom="all">全图</button><select id="evoChain" style="width:210px"><option value="">自动（有候选的链）</option>${((chains && chains.chains) || []).map((c) => `<option value="${c.no}" ${+M.evoSelChain === c.no ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></span></h3>
         <div class="evo-g-legend"><span><i class="lg-existing"></i>现有链节点</span><span><i class="lg-new"></i>待审新节点</span><span><i class="lg-accepted"></i>已入图新节点</span><span><i class="lg-edge up"></i>上游/下游</span><span><i class="lg-edge rel"></i>企业关系</span><span><i class="lg-edge seq"></i>链序</span></div>
-        <div class="evo-g-wrap">${(d.nodes || []).length ? evoGraphSVG(d) : '<div class="empty" style="padding:30px">还没有可展示的演化图。先点“Agent 补全”。</div>'}</div>
-        <div class="muted xs" style="margin-top:8px">点浅色新节点可查看定义和上下游；接受/驳回会同步更新图边。</div></div>
+        <div class="evo-g-wrap">${(d.nodes || []).length ? evoGraphSVG(d, M.evoSvgLabels, M.evoSvgNodeLabels) : '<div class="empty" style="padding:30px">还没有可展示的演化图。先点“Agent 补全”。</div>'}</div>
+        <div class="muted xs" style="margin-top:8px">滚轮缩放、拖拽平移；点链标题进入单链视图；点浅色新节点查看定义和上下游，接受/驳回会同步更新图边。</div></div>
         ${selDetail}
         <div class="card" style="margin-top:14px"><h3>关系边<small>${(e.edges || []).length} 条，按置信度排序</small></h3><div class="scroll" style="max-height:420px"><table><thead><tr><th>起点</th><th>关系</th><th>终点</th><th class="num">置信度</th><th>状态</th></tr></thead>${rows || '<tr><td class="empty">还没有 Agent 补全的关系边。点击右上角“Agent 补全”。</td></tr>'}</table></div></div>`;
     }
@@ -1069,6 +1192,7 @@
     try { html = await VIEWS[S.view](); } catch (e) { html = `<div class="note neg">页面出错：${esc(e.message)}</div>`; console.error(e); }
     if (my !== renderSeq) return;
     $('#main').innerHTML = `<div class="fade">${html}</div>`;
+    if (typeof bindEvoGraph === 'function') bindEvoGraph();
     const m = $('#wMag'); if (m) m.addEventListener('input', () => { $('#wMagV').textContent = m.value; });
     const gh = $('#swGraph');
     if (gh && S.swData && S.swData.graph && window.WLPGraph) {
@@ -1097,6 +1221,8 @@
     const t = ev.target;
     if (t.id === 'evType') { S.ev.type = t.value; S.ev.sel = null; return render(); }
     if (t.id === 'evoChain') { S.mon.evoSelChain = t.value ? +t.value : null; S.mon.evoSel = null; return render(); }
+    if (t.dataset.evoLabels) { S.mon.evoSvgLabels = t.checked; return render(); }
+    if (t.dataset.evoNodeLabels) { S.mon.evoSvgNodeLabels = t.checked; return render(); }
     if (t.dataset.plToggle) { const P = S.pl; P.sel.has(t.dataset.plToggle) ? P.sel.delete(t.dataset.plToggle) : P.sel.add(t.dataset.plToggle); return render(); }
     if (t.dataset.plRmcustom != null) { S.pl.custom.splice(+t.dataset.plRmcustom, 1); return render(); }
     const MON = { monBoard: 'board', monTrack: 'track', monChain: 'chain', monCategory: 'category', monImpact: 'impact', monOrigin: 'origin', monDays: 'days', monFrom: 'from', monTo: 'to' };
@@ -1116,7 +1242,7 @@
     if (t.id === 'monQ') { clearTimeout(monTimer); monTimer = setTimeout(() => { S.mon.q = t.value.trim(); S.mon.cursor = null; render().then(() => { const e = $('#monQ'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }); }, 300); }
   });
   document.addEventListener('click', async (ev) => {
-    const t = ev.target.closest('button,a,[data-ev],[data-plan-chain],[data-pl-node],[data-mon-item],[data-mon-chain],[data-mon-brief],[data-mon-node],[data-mon-evo-node],.l3');
+    const t = ev.target.closest('button,a,[data-ev],[data-plan-chain],[data-pl-node],[data-mon-item],[data-mon-chain],[data-mon-brief],[data-mon-node],[data-mon-evo-node],[data-evo-chain-pick],.l3');
     if (!t || t.type === 'checkbox') return;
     const d = t.dataset;
     try {
@@ -1236,6 +1362,7 @@
       if (d.monEvoKind !== undefined) { S.mon.evoKind = d.monEvoKind || ''; return render(); }
       if (d.monEvoStatus) { S.mon.evoStatus = d.monEvoStatus; return render(); }
       if (d.monEvoNode) { S.mon.evoSel = (S.mon.evoSel === d.monEvoNode ? null : d.monEvoNode); return render(); }
+      if (d.evoChainPick) { S.mon.evoSelChain = +d.evoChainPick; S.mon.evoSel = null; return render(); }
       if (d.monCovRebuild) { toast('正在重建覆盖…'); t.disabled = true; const r = await api('/monitor/coverage/rebuild', {}); toast(`覆盖重建：${r.total} 个对象`); return render(); }
       if (d.monEvRebuild) { toast('正在重建证据簇…'); t.disabled = true; const r = await api('/monitor/evidence/rebuild', {}); toast(`证据重建：${r.clusters} 簇 / ${r.conflicts} 争议`); return render(); }
       if (d.monHypBuild) { toast('正在从因果链生成假设…'); t.disabled = true; const r = await api('/monitor/hypotheses/build', {}); toast(`生成 ${r.hypotheses} 条假设`); return render(); }
