@@ -10,7 +10,10 @@
 - **组织**：动态自动挂到链、链节点、产业节点、企业；分类为 8 类，影响力 1-10，生成摘要/产业影响/对浙江影响。
 - **因果链**：从高影响动态合成“触发—传导—兑现”链，引用动态 ID，标为假设。
 - **简报**：日报（全局 + 板块）；老师报告的 10 篇专题以 seed 展示。
-- **研究员访问**：OAG HTTP API（Bearer Key）+ MCP 工具，只读。
+- **研究员访问**：OAG HTTP API（Bearer Key）+ MCP 工具，只读；新增自然语言 Ask、语义上下文与情境资产读取。
+- **语义/资产层**：术语/别名、指标口径、动态/链/事件/简报资产、轻量哈希向量；支持 Ask 混合召回。
+- **订阅预警**：按链/企业/板块/关键词订阅，每日采集后生成高影响预警。
+- **链/事件简报**：在全局/板块简报之外，可从链或动态详情直接生成专题简报。
 
 监测库与推演事件库分层：监测动态**不会**自动写入 `onto_event`，避免淹没推演链路。
 
@@ -20,6 +23,7 @@
 cd /opt/world-of-networks
 python -m wlp monitor init --db data/world.db     # 建表、FTS、WAL；确认 journal_mode=wal
 python -m wlp monitor seed --db data/world.db     # 导入老师 335 条 / 8 因果链 / 10 简报 + 口径对照
+python -m wlp monitor bootstrap --db data/world.db # 语义层 + 情境资产 + 哈希向量（约数十秒）
 python -m wlp monitor status --db data/world.db
 ```
 
@@ -128,7 +132,7 @@ Claude Desktop / Cursor 配置示例（服务器上直接走容器，无需在�
 {"command": "python", "args": ["-m", "wlp", "monitor", "mcp", "--transport", "stdio"]}
 ```
 
-工具：`search_industry_dynamics`、`get_industry_dynamic`、`list_industry_chains`、`get_industry_chain_dynamics`、`get_industry_chain_daily`、`list_causal_chains`、`get_causal_chain`、`list_industry_briefs`、`get_industry_brief`、`get_monitor_stats`、`get_platform_chain`、`get_platform_node`。
+工具：`search_industry_dynamics`、`get_industry_dynamic`、`list_industry_chains`、`get_industry_chain_dynamics`、`get_industry_chain_daily`、`list_causal_chains`、`get_causal_chain`、`list_industry_briefs`、`get_industry_brief`、`get_monitor_stats`、`get_platform_chain`、`get_platform_node`、`ask_industry_situation`、`get_semantic_context`、`get_industry_asset`。
 
 容器 `world-mcp` 暴露 `127.0.0.1:8782`（容器内 8790）。默认只绑本机；外部接入请走 SSH 隧道或加鉴权反代。`WLP_MCP_TOKEN` 预留给部署层，MCP 本身不实现 OAuth。
 

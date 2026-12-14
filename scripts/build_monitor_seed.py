@@ -97,6 +97,10 @@ def parse_r4(html: str) -> tuple[list, list, list, str, str]:
         for date, text_html in re.findall(r'<div class="ev"><span class="ev-date">(.*?)</span><span class="ev-text">(.*?)</span></div>', block, re.S):
             refs = [clean(x) for x in re.findall(r'<span class="ref">(.*?)</span>', text_html, re.S)]
             events.append(dict(date=clean(date), text=clean(text_html), refs=refs))
+        chart_svg = ''
+        sm = re.search(r'<svg\b.*?</svg>', block, re.S)
+        if sm:
+            chart_svg = sm.group(0)
         sections = []
         heading = ''
         for m in re.finditer(r'<h4>(.*?)</h4>|<p class="brief-p[^"]*">(.*?)</p>', block, re.S):
@@ -105,7 +109,7 @@ def parse_r4(html: str) -> tuple[list, list, list, str, str]:
             elif m.group(2) is not None and heading:
                 sections.append(dict(heading=heading, text=clean(m.group(2))))
         briefs.append(dict(id=f'BRIEF-{num}', num=num, title=title, tag=tag, lead=lead,
-                           events=events, sections=sections))
+                           events=events, sections=sections, chart_svg=chart_svg))
 
     period = ''
     m = re.search(r'自\s*(\d{4}年\d{1,2}月\d{1,2}日)\s*至\s*(\d{4}年\d{1,2}月\d{1,2}日)', html)

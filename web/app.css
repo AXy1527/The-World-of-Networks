@@ -732,3 +732,103 @@ i.r0 { background: #FCE9E5; color: #8E2E1E; } i.r1 { background: #FBF1E4; color:
 .mf-stress select { height: 30px; width: 100%; }
 .mf-legend .ln.d { background: none; border-top: 2px dashed #C9C4DE; height: 0; }
 @media (max-width: 1200px) { .mf-proj { grid-template-columns: 1fr; } .mf-pr { position: static; max-height: none; } }
+
+/* ---------- 监测简报：数据图表 ---------- */
+.mon-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 16px 0 4px; }
+.mon-chart-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--panel); min-width: 0; }
+.mon-chart-card h4 { font-family: var(--f-body); font-size: 13px; color: var(--ink-2); display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.mon-chart-card h4 small { color: var(--ink-3); font-size: 11px; font-weight: 400; margin-left: auto; }
+.mon-chart-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 88px; gap: 8px; align-items: center; margin-top: 8px; font-size: 12px; }
+.mon-chart-row .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.mon-chart-track { height: 14px; background: var(--sunk); border-radius: 4px; overflow: hidden; }
+.mon-chart-track i { display: block; height: 100%; border-radius: 4px; }
+.mon-chart-row .val { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); }
+.mon-pie-wrap { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.mon-pie { width: 132px; height: 132px; flex: none; }
+.mon-chart-legend { display: flex; flex-direction: column; gap: 6px; font-size: 12px; min-width: 0; }
+.mon-legend-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto auto; gap: 6px; align-items: center; color: var(--ink-2); }
+.mon-legend-row i { width: 8px; height: 8px; border-radius: 2px; display: block; }
+.mon-legend-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mon-legend-row b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.mon-legend-row em { font-style: normal; color: var(--ink-3); font-size: 11px; width: 34px; text-align: right; }
+.mon-chart-refs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.mon-seed-chart svg { width: 100%; height: auto; }
+
+/* ---------- 本体演化展示 ---------- */
+.evo-hero { display: flex; gap: 16px; align-items: center; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(135deg, var(--panel), var(--sunk)); }
+.evo-hero h3 { font-size: 17px; margin-bottom: 4px; }
+.evo-hero p { margin: 0; max-width: 900px; line-height: 1.7; }
+.evo-hero > .pill { margin-left: auto; flex: none; }
+.evo-pipe { display: flex; align-items: stretch; gap: 8px; margin: 14px 0; flex-wrap: wrap; }
+.evo-step { flex: 1 1 140px; min-width: 128px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--panel); }
+.evo-step b { display: block; font-size: 13px; }
+.evo-step span { display: block; color: var(--ink-3); font-size: 11px; margin-top: 3px; }
+.evo-arrow { align-self: center; color: var(--ink-3); font-style: normal; font-size: 14px; }
+.evo-filters { display: flex; gap: 6px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--line-2); }
+.evo-filters button { border: 1px solid var(--line); background: var(--panel); color: var(--ink-2); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; }
+.evo-filters button b { margin-left: 6px; font-weight: 600; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.evo-filters button.on { border-color: var(--event); color: var(--event); background: var(--accent-soft); }
+.evo-filters button.on b { color: var(--event); }
+.evo-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--panel); margin-top: 10px; }
+.evo-card .row b { font-size: 13.5px; }
+.evo-card .xs { line-height: 1.6; }
+.evo-kind { display: inline-block; font-size: 10.5px; padding: 2px 7px; border-radius: 5px; background: var(--sunk); color: var(--ink-2); font-weight: 600; }
+.evo-kind.term { background: var(--accent-soft); color: var(--accent); }
+.evo-kind.entity { background: var(--accent-soft); color: var(--event); }
+.evo-kind.relation { background: #fff4e5; color: #b26a00; }
+.evo-kind.node { background: #eef4ff; color: var(--plan); }
+.evo-kind.trend { background: #f3e9ff; color: #7b3fd1; }
+.evo-terms { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 5px; }
+.evo-terms .pill { margin: 0; }
+.evo-rel { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.evo-rel b { font-size: 13px; }
+.evo-dist { display: flex; height: 16px; border-radius: 5px; overflow: hidden; background: var(--sunk); margin-top: 10px; }
+.evo-dist i.active { background: var(--event); }
+.evo-dist i.quiet { background: var(--warn); }
+.evo-dist i.none { background: var(--line); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.dot.active { background: var(--event); }
+.dot.quiet { background: var(--warn); }
+.dot.none { background: var(--line); }
+.evo-brow { display: grid; grid-template-columns: minmax(0, 1fr) 120px 52px; gap: 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line-2); font-size: 12px; }
+.evo-brow:last-child { border-bottom: 0; }
+.evo-brow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.evo-brow .bar { height: 8px; background: var(--sunk); border-radius: 3px; overflow: hidden; }
+.evo-brow .bar i { display: block; height: 100%; background: var(--event); border-radius: 3px; }
+.evo-g-wrap { overflow: auto; max-height: 72vh; border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(circle at 30% 20%, #FFFFFF, #F5F7FA); cursor: grab; }
+.evo-g-wrap:active { cursor: grabbing; }
+.evo-g-svg { display: block; font-family: var(--f-body); }
+.evo-g-title { font-size: 17px; font-weight: 700; fill: var(--ink); }
+.evo-g-pick { cursor: pointer; }
+.evo-g-pick:hover { fill: var(--event); }
+.evo-g-sub { font-size: 11px; fill: var(--ink-3); }
+.evo-g-label { font-size: 10.5px; fill: var(--ink); font-weight: 600; paint-order: stroke; stroke: #FFFFFF; stroke-width: 2.5px; stroke-linejoin: round; }
+.evo-g-cat { font-size: 9px; fill: var(--ink-3); paint-order: stroke; stroke: #FFFFFF; stroke-width: 2px; stroke-linejoin: round; }
+.evo-g-node { transition: opacity .15s ease; }
+.evo-g-node circle { transition: stroke .15s ease, stroke-width .15s ease; }
+.evo-g-node:hover circle { stroke: #E91E63; stroke-width: 3.5; }
+.evo-g-new { cursor: pointer; }
+.evo-g-elabel { font-size: 9px; fill: #7A6A50; paint-order: stroke; stroke: #FFFFFF; stroke-width: 3px; stroke-linejoin: round; }
+.evo-g-legend { display: flex; gap: 14px; flex-wrap: wrap; margin: 8px 0 10px; font-size: 12px; color: var(--ink-2); }
+.evo-g-legend span { display: flex; align-items: center; gap: 6px; }
+.evo-g-legend i { width: 22px; height: 12px; border-radius: 3px; display: inline-block; }
+.evo-g-legend .lg-existing { background: #F2F4F7; border: 1px solid #D5DCE6; }
+.evo-g-legend .lg-new { background: #FBF7E8; border: 1.5px dashed #C9A85C; }
+.evo-g-legend .lg-accepted { background: #E7F4EC; border: 1.5px solid #79A98B; }
+.evo-g-legend .lg-edge { height: 0; border-top: 2px dashed #B07A2A; border-radius: 0; }
+.evo-g-legend .lg-edge.rel { border-top-color: #8A6D3B; border-top-style: solid; }
+.evo-g-legend .lg-edge.seq { border-top: 1px solid #D8DEE8; }
+.evo-g-detail { margin-top: 12px; }
+.evo-focus { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 14px; }
+.evo-pick-list { position: sticky; top: 10px; max-height: 78vh; display: flex; flex-direction: column; }
+.evo-pick-scroll { overflow: auto; margin-top: 8px; padding-right: 4px; }
+.evo-pick { border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; margin-bottom: 6px; cursor: pointer; background: var(--panel); }
+.evo-pick:hover { border-color: var(--accent-2); }
+.evo-pick.on { border-color: var(--event); box-shadow: 0 0 0 2px var(--accent-soft); }
+.evo-pick b { display: block; font-size: 13px; margin: 4px 0 2px; }
+.evo-pick-def { line-height: 1.5; }
+.evo-g-empty p { margin: 6px 0; }
+@media (max-width: 1000px) {
+  .evo-focus { grid-template-columns: 1fr; }
+  .evo-pick-list { position: static; max-height: none; }
+}

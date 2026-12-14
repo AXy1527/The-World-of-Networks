@@ -333,7 +333,17 @@ class Platform:
                 self.con.execute(f'DELETE FROM {t}')
             meta_set(self.con, 'needs_reset', False)
             self.con.commit()
-        return self.run_corpus(at)
+        out = self.run_corpus(at)
+        out['cognition'] = self.ensure_cognition()      # 监测认知层是批处理产物，复位后补齐（已有则跳过）
+        return out
+
+    def ensure_cognition(self) -> dict:
+        """语义层 / 情境资产 / 覆盖 / 证据 / 假设 / 本体候选 / 路线图对齐：缺什么补什么（不调模型）"""
+        from wlp.agents.monitor import cognition
+        try:
+            return cognition.ensure(self.con)['status']
+        except Exception as e:  # noqa: BLE001  监测库不可用时不影响平台其余功能
+            return dict(error=str(e)[:200])
 
     def run_corpus(self, at: str = AT) -> dict:
         """重建中枢事件：清空事件 / 情景 / 事件推演结果 / 发现，按时间窗经事件智能体提案、中枢准入并处理（平台接入的事件保留并按接入时刻重处理）"""

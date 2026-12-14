@@ -96,10 +96,25 @@ def plan_queries(con, mode: str = 'daily', budget: int | None = None, day: str |
     def take(kind: str, limit: int):
         if limit <= 0 or len(out) >= budget:
             return
-        rows = con.execute(
-            """SELECT * FROM monitor_target WHERE kind=? AND enabled=1
-               ORDER BY COALESCE(last_query_at,'') ASC, priority DESC, ref ASC LIMIT ?""",
-            (kind, max(0, min(limit, budget - len(out))))).fetchall()
+        cap = max(0, min(limit, budget - len(out)))
+        rows = None
+        if kind in ('chain_node', 'enterprise'):
+            try:
+                rows = con.execute(
+                    """SELECT t.* FROM monitor_target t
+                       LEFT JOIN monitor_coverage mc ON mc.target_type=t.kind AND mc.target_id=t.ref
+                       WHERE t.kind=? AND t.enabled=1
+                       ORDER BY CASE mc.status WHEN 'unmonitored' THEN 0 WHEN 'thin' THEN 1
+                                             WHEN 'queried_empty' THEN 2 ELSE 3 END,
+                                COALESCE(mc.score, 1) ASC, COALESCE(t.last_query_at,'') ASC
+                       LIMIT ?""", (kind, cap)).fetchall()
+            except Exception:
+                rows = None
+        if rows is None:
+            rows = con.execute(
+                """SELECT * FROM monitor_target WHERE kind=? AND enabled=1
+                   ORDER BY COALESCE(last_query_at,'') ASC, priority DESC, ref ASC LIMIT ?""",
+                (kind, cap)).fetchall()
         for row in rows:
             q = _query_for(con, row, kind)
             key = re.sub(r'\s+', '', q).lower()

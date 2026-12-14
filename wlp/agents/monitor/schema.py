@@ -155,6 +155,166 @@ CREATE TABLE IF NOT EXISTS monitor_chain_daily (
 CREATE TABLE IF NOT EXISTS monitor_meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
+SCHEMA_VERSION = 5
+
+DDL_V2 = """
+-- ---------------- 语义层：术语、指标口径、版本
+CREATE TABLE IF NOT EXISTS monitor_semantic_term (
+  term TEXT NOT NULL, kind TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL,
+  weight REAL DEFAULT 1, source TEXT, version TEXT,
+  PRIMARY KEY (term, kind, target_type, target_id)
+);
+CREATE INDEX IF NOT EXISTS ix_msem_term ON monitor_semantic_term(term);
+CREATE INDEX IF NOT EXISTS ix_msem_target ON monitor_semantic_term(target_type, target_id);
+CREATE TABLE IF NOT EXISTS monitor_semantic_metric (
+  key TEXT PRIMARY KEY, label TEXT, definition TEXT, formula TEXT, unit TEXT, version TEXT
+);
+CREATE TABLE IF NOT EXISTS monitor_semantic_version (
+  id TEXT PRIMARY KEY, digest TEXT, note TEXT, created_at TEXT
+);
+
+-- ---------------- 情境资产层：动态 / 链 / 事件 / 简报
+CREATE TABLE IF NOT EXISTS monitor_asset (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, ref TEXT, title TEXT, summary TEXT, text TEXT,
+  payload TEXT, provenance TEXT, confidence REAL, valid_from TEXT, valid_to TEXT,
+  version TEXT, status TEXT, created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_masset_kind ON monitor_asset(kind, ref);
+CREATE INDEX IF NOT EXISTS ix_masset_valid ON monitor_asset(valid_from);
+CREATE TABLE IF NOT EXISTS monitor_asset_link (
+  asset_id TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL,
+  relation TEXT, weight REAL DEFAULT 1,
+  PRIMARY KEY (asset_id, target_type, target_id, relation)
+);
+CREATE INDEX IF NOT EXISTS ix_malink_target ON monitor_asset_link(target_type, target_id);
+CREATE TABLE IF NOT EXISTS monitor_embedding (
+  asset_id TEXT NOT NULL, model TEXT NOT NULL, dim INTEGER, vector BLOB, norm REAL, created_at TEXT,
+  PRIMARY KEY (asset_id, model)
+);
+CREATE INDEX IF NOT EXISTS ix_memb_model ON monitor_embedding(model);
+
+-- ---------------- Agent 运行记录
+CREATE TABLE IF NOT EXISTS monitor_agent_run (
+  id TEXT PRIMARY KEY, question TEXT, scope_json TEXT, mode TEXT, status TEXT,
+  plan_json TEXT, tools_json TEXT, answer TEXT, citations_json TEXT,
+  model TEXT, prompt_version TEXT, tokens INTEGER, cost REAL, key_id TEXT,
+  error TEXT, created_at TEXT, finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_magent_created ON monitor_agent_run(created_at);
+
+-- ---------------- 订阅与预警
+CREATE TABLE IF NOT EXISTS monitor_subscription (
+  id TEXT PRIMARY KEY, owner TEXT, scope_type TEXT, scope_id TEXT, keyword TEXT,
+  min_impact INTEGER DEFAULT 8, frequency TEXT DEFAULT 'daily', channel TEXT,
+  active INTEGER DEFAULT 1, created_at TEXT, last_run_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_msub_active ON monitor_subscription(active, owner);
+CREATE TABLE IF NOT EXISTS monitor_alert (
+  id TEXT PRIMARY KEY, subscription_id TEXT, item_id TEXT, title TEXT, impact INTEGER,
+  created_at TEXT, read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_malert_sub ON monitor_alert(subscription_id, created_at);
+
+-- ---------------- 模型网关用量
+CREATE TABLE IF NOT EXISTS monitor_llm_usage (
+  day TEXT NOT NULL, purpose TEXT NOT NULL, tier TEXT NOT NULL,
+  calls INTEGER DEFAULT 0, prompt_tokens INTEGER DEFAULT 0, completion_tokens INTEGER DEFAULT 0,
+  cost REAL DEFAULT 0, PRIMARY KEY (day, purpose, tier)
+);
+"""
+
+DDL_V3 = """
+-- ---------------- 态势认知层：覆盖盲区
+CREATE TABLE IF NOT EXISTS monitor_coverage (
+  target_type TEXT NOT NULL, target_id TEXT NOT NULL, name TEXT, parent TEXT,
+  status TEXT, score REAL, items INTEGER DEFAULT 0, independent_sources INTEGER DEFAULT 0,
+  last_seen TEXT, last_query TEXT, query_count INTEGER DEFAULT 0, updated_at TEXT, detail_json TEXT,
+  PRIMARY KEY (target_type, target_id)
+);
+CREATE INDEX IF NOT EXISTS ix_mcov_status ON monitor_coverage(status, target_type);
+
+-- ---------------- 证据独立性：内容簇、独立信源
+CREATE TABLE IF NOT EXISTS monitor_evidence_cluster (
+  id TEXT PRIMARY KEY, canonical_item_id TEXT, cluster_key TEXT, method TEXT,
+  item_count INTEGER DEFAULT 0, independent_sources INTEGER DEFAULT 0,
+  first_seen TEXT, last_seen TEXT, summary TEXT, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS monitor_evidence_member (
+  cluster_id TEXT, item_id TEXT, source_domain TEXT, source TEXT, published_date TEXT,
+  is_primary INTEGER DEFAULT 0, PRIMARY KEY (cluster_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS ix_mev_member_item ON monitor_evidence_member(item_id);
+
+-- ---------------- Claim 与争议
+CREATE TABLE IF NOT EXISTS monitor_claim (
+  id TEXT PRIMARY KEY, item_id TEXT, subject TEXT, metric TEXT, value_text TEXT,
+  value_num REAL, unit TEXT, period TEXT, quote TEXT, method TEXT, created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_mclaim_subject ON monitor_claim(subject, metric, period);
+CREATE TABLE IF NOT EXISTS monitor_conflict (
+  id TEXT PRIMARY KEY, subject TEXT, metric TEXT, period TEXT, severity TEXT, status TEXT,
+  summary TEXT, claims_json TEXT, created_at TEXT, updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_mconflict_status ON monitor_conflict(status, severity);
+
+-- ---------------- 因果假设账本
+CREATE TABLE IF NOT EXISTS monitor_hypothesis (
+  id TEXT PRIMARY KEY, title TEXT, thesis TEXT, steps_json TEXT, predictions_json TEXT,
+  counter_json TEXT, status TEXT, confidence REAL, source_causal_id TEXT,
+  created_at TEXT, updated_at TEXT, last_check_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_mhyp_status ON monitor_hypothesis(status, updated_at);
+CREATE TABLE IF NOT EXISTS monitor_hypothesis_check (
+  id TEXT PRIMARY KEY, hypothesis_id TEXT, checked_at TEXT, verdict TEXT,
+  supporting_json TEXT, refuting_json TEXT, note TEXT,
+  confidence_before REAL, confidence_after REAL
+);
+CREATE INDEX IF NOT EXISTS ix_mhypcheck_h ON monitor_hypothesis_check(hypothesis_id, checked_at);
+
+-- ---------------- 本体演化候选
+CREATE TABLE IF NOT EXISTS monitor_ontology_candidate (
+  id TEXT PRIMARY KEY, term TEXT, kind TEXT, score REAL, evidence_count INTEGER DEFAULT 0,
+  examples_json TEXT, suggested_parent TEXT, suggested_target TEXT, status TEXT,
+  note TEXT, created_at TEXT, reviewed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_monto_status ON monitor_ontology_candidate(status, score);
+"""
+
+DDL_V4 = """
+-- ---------------- 本体演化全谱：实体/关系/节点/趋势提案
+CREATE TABLE IF NOT EXISTS monitor_ontology_proposal (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT, subject TEXT,
+  payload_json TEXT, evidence_json TEXT, score REAL, status TEXT,
+  created_at TEXT, reviewed_at TEXT, note TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_mprop_status ON monitor_ontology_proposal(status, kind, score);
+
+-- ---------------- 路线图-资讯对齐
+CREATE TABLE IF NOT EXISTS monitor_project_alignment (
+  project_id TEXT PRIMARY KEY, chain TEXT, name TEXT, city TEXT,
+  items INTEGER DEFAULT 0, high_impact INTEGER DEFAULT 0, last_seen TEXT,
+  status TEXT, updated_at TEXT, detail_json TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_malign_chain ON monitor_project_alignment(chain, status);
+"""
+
+DDL_V5 = """
+-- ---------------- 本体演化图：Agent 补全的节点定义与上下游/实体关系边
+CREATE TABLE IF NOT EXISTS monitor_ontology_edge (
+  id TEXT PRIMARY KEY,
+  from_type TEXT, from_id TEXT, from_name TEXT,
+  to_type TEXT, to_id TEXT, to_name TEXT,
+  relation TEXT,
+  source TEXT, proposal_id TEXT,
+  confidence REAL, evidence_json TEXT,
+  status TEXT, created_at TEXT, reviewed_at TEXT, note TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_oedge_status ON monitor_ontology_edge(status, relation);
+CREATE INDEX IF NOT EXISTS ix_oedge_proposal ON monitor_ontology_edge(proposal_id, status);
+CREATE INDEX IF NOT EXISTS ix_oedge_from ON monitor_ontology_edge(from_id);
+CREATE INDEX IF NOT EXISTS ix_oedge_to ON monitor_ontology_edge(to_id);
+"""
+
 
 def _columns(con: sqlite3.Connection, table: str) -> set[str]:
     return {r[1] for r in con.execute(f'PRAGMA table_info({table})')}
@@ -209,17 +369,36 @@ END;
 def ensure(con: sqlite3.Connection) -> str:
     """建表 + FTS；返回 FTS 模式（trigram|unicode61|like）。幂等。
 
-    监测表已存在时只读返回，不再执行 DDL / 写 meta——否则多个进程
-    （平台、采集器、MCP）同时 connect 会在 WAL 上抢写锁。
+    已初始化的库只读返回；schema 版本落后时才补 DDL（迁移）。多个进程
+    （平台、采集器、MCP）同时 connect 时不能每次抢写锁。
     """
-    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='monitor_item'").fetchone():
+    exists = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='monitor_item'").fetchone()
+    if exists:
+        version = int(meta_get(con, 'monitor_schema_version', 1) or 1)
+        if version >= SCHEMA_VERSION:
+            return meta_get(con, 'monitor_fts', 'like') or 'like'
+        if version < 2:
+            con.executescript(DDL_V2)
+        if version < 3:
+            con.executescript(DDL_V3)
+        if version < 4:
+            con.executescript(DDL_V4)
+        if version < 5:
+            con.executescript(DDL_V5)
+        add_column_if_missing(con, 'monitor_item', 'date_estimated', 'INTEGER DEFAULT 0')
+        meta_set(con, 'monitor_schema_version', SCHEMA_VERSION)
+        con.commit()
         return meta_get(con, 'monitor_fts', 'like') or 'like'
     con.executescript(DDL)
+    con.executescript(DDL_V2)
+    con.executescript(DDL_V3)
+    con.executescript(DDL_V4)
+    con.executescript(DDL_V5)
     add_column_if_missing(con, 'monitor_item', 'date_estimated', 'INTEGER DEFAULT 0')
     mode = _try_fts(con)
     _triggers(con, mode)
     meta_set(con, 'monitor_fts', mode)
-    meta_set(con, 'monitor_schema_version', 1)
+    meta_set(con, 'monitor_schema_version', SCHEMA_VERSION)
     con.commit()
     return mode
 

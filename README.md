@@ -100,6 +100,13 @@
 - 查询预算默认 300 次/天；链/赛道/宏观固定，L3、链节点、企业、英文按轮转。
 - 动态挂到链 / 链节点 / 产业节点 / 企业；8 类、影响力 1-10、摘要、产业影响、对浙江影响。
 - 研究员通过 **OAG API**（`/api/oag/v1/*`，Bearer Key）和 **MCP** 只读访问动态库，不再访问外部搜索。
+- 新增 **语义层 + 情境资产层**：链/节点/企业/指标口径、动态/链/事件/简报资产、轻量向量检索。
+- 新增 **研究助手（Ask）**：自然语言问态势，回答带动态引用、工具轨迹和 Token 成本。
+- 新增 **订阅预警** 和 **平台成效** 看板；链/事件详情可直接生成专题简报。
+- 新增 **本体演化** 一级页面：演化流水线、五类候选（术语/实体/关系/节点/趋势）、证据引句、人工接受/驳回，以及路线图项目—资讯对齐。
+- 新增 **本体演化 Agent**：为新链节点补全定义/类别/上下游、为实体和关系做规范化，写入演化图（待确认/已入图）；高置信度可自动入图。
+- 新增 **本体演化图（力导向 SVG）**：参考 MiroFish（D3.js v7）的交互，左侧先看新增项文字列表，选中后才渲染该项所在链的局部本体图；现有链节点按类别着色，选中新增项用浅色光晕（浅黄虚线待审/浅绿已入图）突出，支持缩放/平移、关系标签、接受/驳回。
+- 新增 **态势认知层**：覆盖盲区、证据争议、因果假设账本。
 - 监测库与推演事件库分层：动态不会自动进入 `onto_event`。
 
 ```bash
@@ -107,10 +114,13 @@ python -m wlp monitor init      # 建监测表、FTS、WAL
 python -m wlp monitor seed      # 导入老师报告种子
 python -m wlp monitor collect --mode daily --budget 300
 python -m wlp monitor synth     # 因果链 + 日报
+python -m wlp monitor bootstrap # 语义层 + 情境资产 + 向量
+python -m wlp monitor cognition # 覆盖 / 证据 / 本体候选 / 全谱提案 / 路线图对齐
+python -m wlp monitor ask "最近昇腾在先进封装上有什么变化？" --board 大算力
 python -m wlp monitor status
 ```
 
-详细部署、回补、OAG/MCP 合同见 [docs/monitor_oag.md](./docs/monitor_oag.md)。
+详细部署、回补、OAG/MCP 合同见 [docs/monitor_oag.md](./docs/monitor_oag.md)；这次升级的完整说明见 [docs/ai-native-monitor-upgrade.md](./docs/ai-native-monitor-upgrade.md)。
 
 ## 运行
 
@@ -169,11 +179,17 @@ PORT=8781 ./scripts/run.sh    # 换端口（WLP_PORT）
 
 停止：`lsof -ti :8780 | xargs kill`；装过 LaunchAgent 的还要 `launchctl bootout gui/$(id -u)/com.wanglian.platform`。
 
+首次启动（`python -m wlp serve`）会自动预热监测认知层：全新克隆的库只有世界数据，语义层、情境资产、覆盖、证据、假设账本、本体候选、路线图对齐这些批处理产物会按需补齐，否则「本体演化 / 态势认知」两级页面是空的。
+
 `python -m wlp reset` 可随时恢复演示初始状态（清掉接入的事件、保存的方案、治理决定与结论，重新按时间窗纳入 34 条本体事件）；世界数据与对照不变。端到端测试每次运行前会自动调用它。
 
 改了算法以后，跑这两项测试：
-- `tests/test_platform.py`：单元测试和等价性测试，共 34 项（大模型部分用假模型测试）；`tests/test_monitor.py`：监测模块 17 项（stub 搜索与模型）。都不发网络请求。
-- `tests/e2e.cjs`：浏览器端到端测试，共 38 项，需要先启动服务。
+- `tests/test_platform.py`：单元测试和等价性测试，共 38 项（大模型部分用假模型测试）；`tests/test_monitor.py`：监测与态势认知/本体演化 Agent 30 项（stub 搜索与模型）；`tests/test_run.py`：统一推演内核与等价性 7 项。都不发网络请求。
+- 浏览器端到端（需先启动服务，全部会用 `wlp reset` 复位演示状态）：
+  - `tests/e2e.cjs` 42 项：平台各页 + 事件→影响→策划 + 监测
+  - `tests/e2e_run.cjs` 19 项：推演工作室流水线与逐期播放
+  - `tests/e2e_run2.cjs` 25 项：情景规则预设、可传导诊断、项目策划与压力测试
+  - `tests/e2e_merge.cjs` 23 项：监测 11 个页签 + 本体演化三页 + 态势认知三页 + 推演工作室共存
 
 ## 结构
 

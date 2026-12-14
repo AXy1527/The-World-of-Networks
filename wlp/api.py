@@ -93,6 +93,20 @@ from wlp.agents.monitor.auth import AuthError, RateLimited
 WEB = ROOT / 'web'
 
 
+def _warm():
+    """启动预热：全新克隆的库只有世界数据，监测认知层（语义/资产/覆盖/证据/假设/本体候选/对齐）是批处理产物。
+    空就直接补齐，否则「本体演化 / 态势认知」两级页面是空的。失败不影响启动。"""
+    try:
+        from wlp.platform import Platform
+        P = Platform()
+        st = P.ensure_cognition()
+        if isinstance(st, dict) and st.get('items') is not None:
+            print(f"[warm] 监测认知层：动态 {st.get('items')} · 语义 {st.get('semantic')} · 资产 {st.get('assets')} · 覆盖 {st.get('coverage')} · "
+                  f"争议 {st.get('claims')} · 假设 {st.get('hypotheses')} · 提案 {st.get('proposals')} · 对齐 {st.get('alignment')}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[warm] 跳过认知层预热：{str(e)[:160]}")
+
+
 class LLMUnavailable(Exception):
     pass
 
@@ -455,6 +469,12 @@ class App:
             dict(key='monitor', name='AI 态势监测智能体', reads='平台本体（链、链节点、产业节点、企业）作为关注点 · 全网检索', writes='监测动态库（数据底座 monitor_*：动态、归链、分类、因果链、简报）；不写中枢事件',
                  memory=dict(items=cnt('SELECT COUNT(*) FROM monitor_item'), causal=cnt('SELECT COUNT(*) FROM monitor_causal'), briefs=cnt('SELECT COUNT(*) FROM monitor_brief')),
                  code='wlp/agents/monitor/'),
+            dict(key='ontology_agent', name='本体演化 Agent', reads='监测动态库 · 链节点清单 · 企业库',
+                 writes='本体演化提案（monitor_ontology_proposal）与演化图边（monitor_ontology_edge）；不改核心本体',
+                 memory=dict(proposals=cnt("SELECT COUNT(*) FROM monitor_ontology_proposal WHERE payload_json LIKE '%\"agent\"%'"),
+                             edges=cnt('SELECT COUNT(*) FROM monitor_ontology_edge'),
+                             accepted=cnt("SELECT COUNT(*) FROM monitor_ontology_edge WHERE status='accepted'")),
+                 code='wlp/agents/monitor/ontology_agent.py'),
             dict(key='workflow', name='工作流', reads='各智能体产物的编号', writes='不写中枢（只编排）', memory=dict(), count=cnt("SELECT COUNT(*) FROM ag_task WHERE agent='workflow'"), code='wlp/agents/workflow.py'),
             dict(key='brief', name='报告 / 解读智能体', reads='推演结果 · 事件 · 方案', writes='不写中枢（只读）', memory=dict(), code='wlp/agents/brief.py · wlp/agents/swarm/agents.py'),
         ]
@@ -528,7 +548,7 @@ class App:
         P = self.p
         if path.startswith('/api/monitor/') or path.startswith('/api/oag/v1/'):
             from wlp.agents.monitor import api as MA
-            if path.startswith('/api/oag/v1/') and method != 'GET':
+            if path.startswith('/api/oag/v1/') and method != 'GET' and not (method == 'POST' and path == '/api/oag/v1/ask'):
                 raise KeyError(path)
             return MA.handle(self, method, path, q, body, headers=headers, basic_ok=basic_ok)
         if method == 'GET':
@@ -666,6 +686,7 @@ class App:
 
 
 def serve(host='127.0.0.1', port=8780, db=None):
+    _warm()
     app = App(Platform(db))
     auth_user = (os.getenv('WLP_AUTH_USER') or '').strip()
     auth_password = os.getenv('WLP_AUTH_PASSWORD') or ''
@@ -681,7 +702,8 @@ def serve(host='127.0.0.1', port=8780, db=None):
 
         def _send(self, code, body: bytes, ctype='application/json; charset=utf-8'):
             # OAG 只读接口走 Bearer（在 monitor.api 内校验），不在这里要求 Basic。
-            oag = urlparse(self.path).path.startswith('/api/oag/v1/') and self.command == 'GET'
+            oag_path = urlparse(self.path).path
+            oag = oag_path.startswith('/api/oag/v1/') and (self.command == 'GET' or (self.command == 'POST' and oag_path == '/api/oag/v1/ask'))
             if auth_header and not oag and not secrets.compare_digest(self.headers.get('Authorization', ''), auth_header):
                 self.send_response(401)
                 self.send_header('WWW-Authenticate', 'Basic realm="OntoFlow"')
@@ -702,8 +724,12 @@ def serve(host='127.0.0.1', port=8780, db=None):
                 body = json.loads(self.rfile.read(n) or b'{}') if n else {}
                 basic_ok = bool(auth_header and secrets.compare_digest(
                     self.headers.get('Authorization', ''), auth_header))
-                out = app.route(method, u.path, parse_qs(u.query), body,
-                                headers=dict(self.headers), basic_ok=basic_ok)
+                # 平台共用同一个 SQLite 连接（check_same_thread=False）；多个浏览器
+                # 请求并发时（例如事件页同时拉列表/统计/详情）会互相踩游标。
+                # 路由层统一用 Platform.lock 串行化，写路径本身也依赖这把可重入锁。
+                with app.p.lock:
+                    out = app.route(method, u.path, parse_qs(u.query), body,
+                                    headers=dict(self.headers), basic_ok=basic_ok)
                 self._send(200, json.dumps(out, ensure_ascii=False).encode())
             except AuthError as e:
                 self._send(401, json.dumps(dict(error=str(e)), ensure_ascii=False).encode())

@@ -95,7 +95,7 @@ def import_r4(con) -> dict:
         doc = dict(id=f"R4-{br['id']}", kind='seed', scope_type='teacher', scope_id=br.get('num'),
                    window_from=wf, window_to=wt, title=br.get('title'),
                    points=dict(lead=br.get('lead'), tag=br.get('tag'), events=br.get('events'),
-                               sections=br.get('sections')), source='r4_seed')
+                               sections=br.get('sections'), chart_svg=br.get('chart_svg')), source='r4_seed')
         refs = sorted({r for e in br.get('events') or [] for r in e.get('refs') or []})
         con.execute("""INSERT OR REPLACE INTO monitor_brief(id,kind,scope_type,scope_id,window_from,window_to,
                          title,points_json,next_json,caveat,model,prompt_version,source,validation_json,digest,created_at)

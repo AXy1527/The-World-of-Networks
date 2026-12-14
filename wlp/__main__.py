@@ -64,6 +64,34 @@ def main():
     p.add_argument('--db', default=None); p.add_argument('--no-llm', action='store_true')
     p = msub.add_parser('classify')
     p.add_argument('--db', default=None); p.add_argument('--limit', type=int, default=500); p.add_argument('--batch-size', type=int, default=15); p.add_argument('--shard', type=int, default=0); p.add_argument('--shards', type=int, default=1)
+    p = msub.add_parser('semantic')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('assets')
+    p.add_argument('--db', default=None); p.add_argument('--no-embed', action='store_true')
+    p = msub.add_parser('bootstrap')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('ask')
+    p.add_argument('question'); p.add_argument('--db', default=None); p.add_argument('--chain', type=int, default=None)
+    p.add_argument('--board', default=None); p.add_argument('--from', dest='from_date', default=None); p.add_argument('--to', dest='to_date', default=None)
+    p.add_argument('--no-llm', action='store_true')
+    p = msub.add_parser('coverage')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('evidence')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('ontology')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('hypotheses')
+    p.add_argument('--db', default=None); p.add_argument('--build', action='store_true'); p.add_argument('--check', action='store_true'); p.add_argument('--no-llm', action='store_true')
+    p = msub.add_parser('cognition')
+    p.add_argument('--db', default=None); p.add_argument('--no-llm', action='store_true')
+    p = msub.add_parser('evolution')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('alignment')
+    p.add_argument('--db', default=None)
+    p = msub.add_parser('ontology-agent')
+    p.add_argument('--db', default=None); p.add_argument('--max-nodes', type=int, default=None)
+    p.add_argument('--max-relations', type=int, default=None); p.add_argument('--max-entities', type=int, default=None)
+    p.add_argument('--auto-accept', type=float, default=None); p.add_argument('--force', action='store_true')
 
     a = ap.parse_args()
     if a.cmd == 'monitor':
@@ -79,9 +107,12 @@ def main():
                             ensure_ascii=False, indent=1))
         elif a.mcmd == 'seed':
             from wlp.hub.store import connect
-            from wlp.agents.monitor import seed
+            from wlp.agents.monitor import seed, semantic, assets
             con = connect(db)
-            print(json.dumps(seed.import_all(con), ensure_ascii=False, indent=1))
+            r = seed.import_all(con)
+            r['semantic'] = semantic.build(con)
+            r['assets'] = assets.build(con)
+            print(json.dumps(r, ensure_ascii=False, indent=1))
         elif a.mcmd == 'plan':
             from wlp.hub.store import connect
             from wlp.agents.monitor import collect, taxonomy
@@ -142,6 +173,84 @@ def main():
                 print(json.dumps(auth.list_keys(con), ensure_ascii=False, indent=1))
             else:
                 print(json.dumps(dict(revoked=auth.revoke(con, a.value or '')), ensure_ascii=False))
+        elif a.mcmd == 'semantic':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import semantic
+            print(json.dumps(semantic.build(connect(db)), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'assets':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import assets
+            print(json.dumps(assets.build(connect(db), embed=not a.no_embed), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'bootstrap':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import semantic, assets
+            con = connect(db)
+            sem = semantic.build(con)
+            ast = assets.build(con)
+            print(json.dumps(dict(semantic=sem, assets=ast), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'ask':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import ask as askmod
+            from wlp.agents.monitor.gateway import Gateway
+            con = connect(db)
+            scope = dict(chain=a.chain, board=a.board, **{'from': a.from_date, 'to': a.to_date})
+            print(json.dumps(askmod.ask(con, None if a.no_llm else Gateway(con), a.question,
+                                        {k: v for k, v in scope.items() if v not in (None, '')}),
+                             ensure_ascii=False, indent=1))
+        elif a.mcmd == 'coverage':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import coverage
+            print(json.dumps(coverage.build(connect(db)), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'evidence':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import evidence
+            print(json.dumps(evidence.build(connect(db)), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'ontology':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import evolution
+            print(json.dumps(evolution.build(connect(db)), ensure_ascii=False, indent=1))
+        elif a.mcmd == 'hypotheses':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import hypothesis
+            from wlp.agents.monitor.gateway import Gateway
+            con = connect(db); llm = None if a.no_llm else Gateway(con)
+            out = {}
+            if a.build or not a.check:
+                out['build'] = hypothesis.build(con, llm)
+            if a.check or not a.build:
+                out['check'] = hypothesis.check(con, llm)
+            print(json.dumps(out, ensure_ascii=False, indent=1))
+        elif a.mcmd == 'cognition':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import coverage, evidence, evolution, hypothesis, ontology_evolution, ontology_agent, alignment
+            from wlp.agents.monitor.gateway import Gateway
+            con = connect(db); llm = None if a.no_llm else Gateway(con)
+            out = dict(coverage=coverage.build(con), evidence=evidence.build(con), ontology=evolution.build(con),
+                       ontology_proposals=ontology_evolution.build(con),
+                       ontology_agent=ontology_agent.run(con, llm), alignment=alignment.build(con),
+                       hypotheses=hypothesis.build(con, llm), checks=hypothesis.check(con, llm))
+            print(json.dumps(out, ensure_ascii=False, indent=1))
+        elif a.mcmd == 'evolution':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import evolution, ontology_evolution, ontology_agent
+            from wlp.agents.monitor.gateway import Gateway
+            con = connect(db); llm = Gateway(con)
+            out = dict(terms=evolution.build(con), proposals=ontology_evolution.build(con),
+                       agent=ontology_agent.run(con, llm))
+            print(json.dumps(out, ensure_ascii=False, indent=1))
+        elif a.mcmd == 'ontology-agent':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import ontology_agent
+            from wlp.agents.monitor.gateway import Gateway
+            con = connect(db)
+            print(json.dumps(ontology_agent.run(con, Gateway(con), max_nodes=a.max_nodes,
+                                                max_relations=a.max_relations, max_entities=a.max_entities,
+                                                auto_accept=a.auto_accept, force=a.force),
+                             ensure_ascii=False, indent=1))
+        elif a.mcmd == 'alignment':
+            from wlp.hub.store import connect
+            from wlp.agents.monitor import alignment
+            print(json.dumps(alignment.build(connect(db)), ensure_ascii=False, indent=1))
         elif a.mcmd == 'classify':
             from wlp.hub.store import connect
             from wlp.agents.monitor import enrich
@@ -208,9 +317,10 @@ def main():
         out = P.run_corpus()
         # 监测动态库为空时导入老师报告种子（幂等），clone 后监测页面有内容；之后由 monitor collect / loop 实时采集
         if not P.con.execute('SELECT 1 FROM monitor_item LIMIT 1').fetchone():
-            from wlp.agents.monitor import seed
+            from wlp.agents.monitor import seed, semantic, assets
             r = seed.import_all(P.con)
             out['monitor_seed'] = {k: r[k] for k in r if k != 'crosswalk'}
+            out['monitor_bootstrap'] = dict(semantic=semantic.build(P.con), assets=assets.build(P.con))
         print(json.dumps(out, ensure_ascii=False, indent=1))
     elif a.cmd == 'reset':
         from wlp.platform import Platform

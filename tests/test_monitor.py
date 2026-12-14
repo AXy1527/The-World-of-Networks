@@ -57,6 +57,16 @@ class StubLLM:
                                               summary='测试摘要', industry_impact='测试影响',
                                               zhejiang_impact='无直接浙江关联', quote='测试',
                                               entities={})]}, model='stub', cached=False)
+        if purpose == 'monitor_ask.v1':
+            return {'data': {'answer': '测试回答 [D1]', 'citations': ['D1'], 'followups': ['继续观察'], 'caveats': ''},
+                    'model': 'stub', 'cached': False, 'tokens': 100, 'cost': 0.001}
+        if purpose == 'monitor_hypothesis_build.v1':
+            return {'data': {'predictions': [{'signal': '半导体材料相关高影响动态继续出现', 'keywords': ['半导体材料'], 'within_days': 30}],
+                             'counter_evidence': ['产业需求突然消失'], 'confidence': 0.6},
+                    'model': 'stub', 'cached': False, 'tokens': 100, 'cost': 0.001}
+        if purpose == 'monitor_hypothesis_check.v1':
+            return {'data': {'verdict': 'support', 'supporting': ['D1'], 'refuting': [], 'note': '测试支持'},
+                    'model': 'stub', 'cached': False, 'tokens': 100, 'cost': 0.001}
         if purpose == 'monitor_causal.v1':
             return dict(data={'chains': [dict(title='测试链', thesis='测试论点', steps=[
                 dict(role='触发', text='a', refs=['I1', 'I999']), dict(role='传导', text='b', refs=['I2']),
@@ -68,19 +78,40 @@ class StubLLM:
             model='stub', cached=False)
 
 
+class CuratorStub:
+    available = True
+    def chat(self, purpose, messages, json_mode=False, max_tokens=None, tier=None):
+        user = messages[-1]['content']
+        if '规范化一条企业关系' in user:
+            return dict(data=dict(from_name='新芯智造科技有限公司', to_name='云岭电子', relation='合作',
+                                  direction='from_to', confidence=0.95, rationale='stub'),
+                        model='stub', cached=False)
+        if '为新实体候选' in user:
+            return dict(data=dict(definition='某光芯片科技有限公司，聚焦光子集成芯片。', entity_type='企业',
+                                  main_products=['光子芯片'], suggested_node='C001-N00',
+                                  confidence=0.9, rationale='stub'), model='stub', cached=False)
+        return dict(data=dict(definition='光子芯片是面向光互连的集成芯片环节，处于产业链中游。', category='中游',
+                              aliases=['光子集成芯片'],
+                              upstream=[dict(key='C001-N00', reason='封装基板是其承载环节')],
+                              downstream=[dict(key='C001-N09', reason='封测服务承接其封装需求')],
+                              confidence=0.95, rationale='stub'), model='stub', cached=False)
+
+
 class FakeClient:
     provider = 'deepseek'
     def search(self, query, limit=6, since=None, default_date=None):
+        from datetime import date
+        d = date.today().isoformat()
         return [{'title': f'半导体材料与HBM最新进展 {query[:20]}', 'url': 'https://example.com/a?utm_source=x',
                  'snippet': '半导体材料 HBM', 'summary': '摘要',
                  'text': '半导体材料靶材与HBM供应链最新进展，出口管制升级。' * 20,
-                 'source': 'example', 'provider': 'deepseek_search', 'date': '2026-12-05',
-                 'published_at': '2026-12-05T00:00:00', 'published_date': '2026-12-05',
+                 'source': 'example', 'provider': 'deepseek_search', 'date': d,
+                 'published_at': d + 'T00:00:00', 'published_date': d,
                  'date_estimated': 0, 'score': 0.9},
                 {'title': '重复 URL 的同一篇', 'url': 'https://example.com/a?utm_campaign=y',
                  'snippet': '半导体材料', 'summary': '摘要', 'text': '半导体材料靶材与HBM供应链最新进展。' * 20,
-                 'source': 'example', 'provider': 'deepseek_search', 'date': '2026-12-05',
-                 'published_at': '2026-12-05T00:00:00', 'published_date': '2026-12-05',
+                 'source': 'example', 'provider': 'deepseek_search', 'date': d,
+                 'published_at': d + 'T00:00:00', 'published_date': d,
                  'date_estimated': 0, 'score': 0.8}]
     def fetch(self, url):
         return '', ''
@@ -260,6 +291,252 @@ def test_brief():
     assert refs and all(r.startswith(('D', 'R4-')) for r in refs), refs
 
 
+@case('简报图表：数值必须在引用原文中')
+def test_charts():
+    mapping = {'I1': 'D1'}
+    src = {'I1': 'Qwen4-Max 价格下降 60%，阶跃 Step5 下降 36%，GPT-6.2 下降 20%。'}
+    raw = [dict(title='主流模型价格降幅', type='bar', unit='%',
+                categories=['Qwen4-Max', 'Step5', 'GPT-6.2'], values=[60, 36, 20], refs=['I1'], note='同比降幅')]
+    charts, dropped = synth._validate_charts(raw, mapping, src)
+    assert len(charts) == 1 and charts[0]['values'] == [60.0, 36.0, 20.0], (charts, dropped)
+    assert charts[0]['refs'] == ['D1']
+    bad, dropped2 = synth._validate_charts([dict(title='错误图', type='pie', unit='%', categories=['A', 'B'],
+                                                 values=[30, 70], refs=['I1'])], mapping, src)
+    assert bad == [] and dropped2, (bad, dropped2)
+
+
+@case('语义层 + 资产 + 向量')
+def test_semantic_assets():
+    sem = synth  # no-op to keep import used
+    from wlp.agents.monitor import semantic, assets
+    s = semantic.build(CON)
+    assert s['terms'] > 1000 and s['metrics'] >= 4, s
+    ctx = semantic.context(CON, chain=18, q='半导体材料')
+    assert ctx['chain']['no'] == 18 and ctx['counts']['terms'] > 0
+    a = assets.build(CON)
+    assert a['total'] > 300 and a['embedded'] == a['total'], a
+    assert assets.list_assets(CON, kind='chain', limit=5)['total'] > 0
+    assert assets.asset(CON, 'CA-18')['kind'] == 'chain'
+    hits = assets.search_assets(CON, '半导体材料', limit=5)
+    assert hits, hits
+
+
+@case('Ask：回答带引用并记录运行')
+def test_ask():
+    from wlp.agents.monitor import ask
+    iid = CON.execute("SELECT id FROM monitor_item WHERE origin='web' ORDER BY created_at DESC LIMIT 1").fetchone()['id']
+    r = ask.ask(CON, StubLLM(), '半导体材料最近有什么变化？', {'chain': 18})
+    assert r['status'] in ('done', 'fallback'), r
+    assert r['citations_refs'] == ['D1'], r
+    assert CON.execute('SELECT COUNT(*) c FROM monitor_agent_run').fetchone()['c'] >= 1
+    assert ask.history(CON, 5)
+
+
+@case('订阅预警')
+def test_subscriptions():
+    from wlp.agents.monitor import subscriptions
+    s = subscriptions.create(CON, scope_type='chain', scope_id=18, min_impact=1)
+    assert s['id'].startswith('SUB-')
+    r = subscriptions.check(CON)
+    assert r['subscriptions'] >= 1
+    assert subscriptions.list_all(CON)
+    assert subscriptions.remove(CON, s['id'])
+
+
+@case('链/事件简报')
+def test_scoped_brief():
+    from wlp.agents.monitor import synth as S2
+    iid = CON.execute("SELECT id FROM monitor_item WHERE origin='web' ORDER BY created_at DESC LIMIT 1").fetchone()['id']
+    r = S2.brief_for_scope(CON, StubLLM(), 'chain', 18, days=30)
+    assert r.get('ok') or r.get('reason') == 'no_items', r
+    r2 = S2.brief_for_scope(CON, StubLLM(), 'event', iid, days=30)
+    assert r2.get('ok') or r2.get('reason') == 'no_items', r2
+
+
+@case('覆盖盲区')
+def test_coverage():
+    from wlp.agents.monitor import coverage
+    r = coverage.build(CON)
+    assert r['total'] > 100, r
+    assert coverage.list_coverage(CON, target_type='chain', limit=5)
+    assert coverage.summary(CON)['rows']
+
+
+@case('证据独立性 / 争议')
+def test_evidence():
+    from wlp.agents.monitor import evidence
+    r = evidence.build(CON)
+    assert r['clusters'] > 0, r
+    assert isinstance(evidence.clusters(CON), list)
+    assert isinstance(evidence.conflicts(CON), list)
+
+
+@case('因果假设账本')
+def test_hypotheses():
+    from wlp.agents.monitor import hypothesis
+    b = hypothesis.build(CON, StubLLM())
+    assert b['hypotheses'] >= 1, b
+    rows = hypothesis.list_all(CON)
+    assert rows and rows[0]['predictions']
+    c = hypothesis.check(CON, StubLLM())
+    assert c['checked'] >= 1, c
+    assert hypothesis.detail(CON, rows[0]['id'])['checks']
+
+
+@case('本体演化候选')
+def test_evolution():
+    from wlp.agents.monitor import evolution
+    r = evolution.build(CON)
+    assert r['scanned'] > 0
+    rows = evolution.list_all(CON)
+    if rows:
+        d = evolution.decide(CON, rows[0]['id'], 'accepted')
+        assert d['status'] == 'accepted'
+        assert CON.execute('SELECT 1 FROM monitor_semantic_term WHERE term=?', (rows[0]['term'],)).fetchone()
+
+
+def _put_test_item(iid, title, summary, domain, day):
+    CON.execute("""INSERT OR REPLACE INTO monitor_item(id,title,url,source,source_domain,published_at,
+                     published_date,excerpt,content,origin,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,'web',?)""",
+                (iid, title, 'https://t.example/' + iid, domain, domain, day + 'T00:00:00', day,
+                 summary, summary, day))
+    return dict(id=iid, title=title, summary=summary, excerpt=summary, content=summary,
+                published_date=day, source_domain=domain, impact=5)
+
+
+@case('本体演化全谱：实体 / 关系 / 节点 / 趋势')
+def test_ontology_proposals():
+    from datetime import date
+    from wlp.agents.monitor import ontology_evolution as oe
+    day = date.today().isoformat()
+    node = CON.execute("SELECT key,short,name FROM chain_node WHERE key='C001-N00'").fetchone()
+    node_name = node['short'] or node['name']
+    items = []
+    for i in range(5):
+        extra = '。新芯智造科技有限公司与云岭电子达成合作' if i < 2 else ''
+        items.append(_put_test_item(f'T-OE{i}', f'{node_name} 光子芯片产业化加速 第{i}期{extra}',
+                                    f'光子芯片进入新阶段{extra}', f'oe{i}.example.com', day))
+        CON.execute("""INSERT OR REPLACE INTO monitor_link(item_id,target_type,target_id,score,method,rank_no,
+                         evidence_json,model,version) VALUES(?,?,?,?,?,?,?,?,?)""",
+                    (items[-1]['id'], 'chain_node', node['key'], 1.0, 'test', 0, '[]', 'test', 'test'))
+    CON.commit()
+    assert oe.build_entities(CON, items) >= 1
+    ent = CON.execute("SELECT * FROM monitor_ontology_proposal WHERE kind='entity' AND subject LIKE '新芯智造%'").fetchone()
+    assert ent, 'entity proposal missing'
+    assert oe.build_relations(CON, items) >= 1
+    rel = CON.execute("SELECT * FROM monitor_ontology_proposal WHERE kind='relation' AND subject LIKE '新芯智造%'").fetchone()
+    assert rel, 'relation proposal missing'
+    assert oe.build_nodes(CON, items) >= 1
+    nod = CON.execute("SELECT * FROM monitor_ontology_proposal WHERE kind='node' AND subject='光子芯片'").fetchone()
+    assert nod, 'node proposal missing'
+    assert oe.build_trends(CON, items) >= 1
+    tr = CON.execute("SELECT * FROM monitor_ontology_proposal WHERE kind='trend' AND subject=?", (node['key'],)).fetchone()
+    assert tr, 'trend proposal missing'
+    payload = json.loads(tr['payload_json'])
+    assert payload['node_key'] == node['key'] and payload['main'], payload
+    d = oe.decide(CON, ent['id'], 'accepted')
+    assert d['status'] == 'accepted'
+    assert CON.execute('SELECT 1 FROM monitor_semantic_term WHERE term=?', (ent['subject'],)).fetchone()
+    assert oe.list_all(CON, kind='entity', status='accepted')
+    r = oe.build(CON)
+    assert {'items', 'entities', 'relations', 'nodes', 'trends'} <= set(r), r
+
+
+@case('本体演化 Agent：定义 / 上下游 / 入图')
+def test_ontology_agent():
+    from wlp.agents.monitor import ontology_evolution as oe, ontology_agent as oa
+    items = [dict(r) for r in CON.execute("SELECT id,title,excerpt,source_domain FROM monitor_item WHERE id LIKE 'T-OE%'")]
+    for x in items:
+        x['summary'] = x['excerpt']
+    assert len(items) == 5, items
+    oe.build_nodes(CON, items)
+    oe.build_entities(CON, items)
+    oe.build_relations(CON, items)
+    CON.commit()
+    node = CON.execute("SELECT * FROM monitor_ontology_proposal WHERE kind='node' AND subject='光子芯片' AND status='candidate'").fetchone()
+    assert node, 'node candidate missing'
+    payload = json.loads(node['payload_json'])
+    payload['suggested_node'] = 'C001-N00'
+    CON.execute('UPDATE monitor_ontology_proposal SET payload_json=? WHERE id=?', (json.dumps(payload), node['id']))
+    CON.commit()
+    r = oa.run(CON, CuratorStub(), max_nodes=5, max_entities=5, max_relations=5, auto_accept=0.99)
+    assert r['nodes'] >= 1 and r['relations'] >= 1, r
+    row = dict(CON.execute('SELECT * FROM monitor_ontology_proposal WHERE id=?', (node['id'],)).fetchone())
+    agent = json.loads(row['payload_json'])['agent']
+    assert agent['definition'].startswith('光子芯片') and agent['upstream'], agent
+    assert agent['upstream'][0]['key'] == 'C001-N00', agent
+    edges = CON.execute("SELECT * FROM monitor_ontology_edge WHERE proposal_id=? AND status='proposed'", (node['id'],)).fetchall()
+    assert len(edges) >= 2, [dict(e) for e in edges]
+    g = oa.graph(CON, status='proposed')
+    assert any(e['proposal_id'] == node['id'] for e in g['edges']), g['summary']
+    v = oa.visual_graph(CON, status='all')
+    assert v['chains'] and any(n['existing'] for n in v['nodes']), v['summary']
+    assert any(not n['existing'] for n in v['nodes']), v['summary']
+    assert any(e['kind'] in ('upstream', 'downstream') for e in v['edges']), v['summary']
+    v2 = oa.visual_graph(CON, chain=1)
+    assert v2['chains'][0]['no'] == 1 and any(n['type'] == 'chain_node' for n in v2['nodes']), v2['summary']
+    f = oa.focus_graph(CON, node['id'])
+    assert f['summary']['chain_nodes'] >= 5, f['summary']
+    assert any(n['id'] == f'proposal:{node["id"]}' for n in f['nodes']), f['summary']
+    assert any(e['kind'] in ('upstream', 'downstream') for e in f['edges']), f['summary']
+    oe.decide(CON, node['id'], 'accepted')
+    assert CON.execute("SELECT 1 FROM monitor_ontology_edge WHERE proposal_id=? AND status='accepted'", (node['id'],)).fetchone()
+    # 高置信度自动入图
+    r2 = oa.run(CON, CuratorStub(), max_nodes=0, max_entities=0, max_relations=5,
+                auto_accept=0.9, force=True)
+    assert r2['relations'] >= 1 and r2['auto'] >= 1, r2
+    rel = CON.execute("SELECT status FROM monitor_ontology_proposal WHERE kind='relation' AND score>0 ORDER BY score DESC LIMIT 1").fetchone()
+    assert rel and rel['status'] == 'accepted', rel
+
+
+@case('路线图-资讯对齐')
+def test_alignment():
+    from datetime import date
+    from wlp.agents.monitor import alignment
+    day = date.today().isoformat()
+    CON.execute("""INSERT OR REPLACE INTO project(id,name,chain,city)
+                   VALUES('P-TEST-1','量子光互连芯片研发及产业化项目','晶圆制造产业链','杭州')""")
+    CON.execute("""INSERT OR REPLACE INTO project(id,name,chain,city)
+                   VALUES('P-TEST-2','深海光通信模块测试验证项目','晶圆制造产业链','宁波')""")
+    for i in range(3):
+        iid = f'T-AL{i}'
+        _put_test_item(iid, '量子光互连芯片研发及产业化项目取得进展', '项目进入新阶段', 'al.example.com', day)
+        CON.execute("""INSERT OR REPLACE INTO monitor_classification(item_id,version,impact,method)
+                       VALUES(?,?,?,?)""", (iid, 'test', 9 if i == 0 else 4, 'test'))
+    CON.commit()
+    r = alignment.build(CON)
+    assert r['projects'] >= 1000, r
+    p1 = CON.execute("SELECT * FROM monitor_project_alignment WHERE project_id='P-TEST-1'").fetchone()
+    assert p1 and p1['status'] == 'active', dict(p1) if p1 else None
+    assert p1['items'] == 3 and p1['high_impact'] == 1 and p1['last_seen'] == day, dict(p1)
+    p2 = CON.execute("SELECT * FROM monitor_project_alignment WHERE project_id='P-TEST-2'").fetchone()
+    assert p2 and p2['status'] == 'no_news', dict(p2) if p2 else None
+    assert alignment.summary(CON)['total'] >= 1000
+    assert any(x['project_id'] == 'P-TEST-1' for x in alignment.list_all(CON, limit=5000))
+
+
+@case('本体演化 / 对齐 API')
+def test_cognition_api():
+    app = App(Platform(TMP))
+    o = app.route('GET', '/api/monitor/ontology/candidates',
+                  {'status': ['accepted'], 'limit': ['200']}, {}, basic_ok=True)
+    assert any(x.get('proposal_kind') == 'entity' for x in o['rows']), o
+    assert o['summary']['kinds']['entity']['accepted'] >= 1, o['summary']
+    assert o['summary']['total']['all'] >= 1, o['summary']
+    a = app.route('GET', '/api/monitor/alignment', {'limit': ['5']}, {}, basic_ok=True)
+    assert a['count'] >= 1 and a['summary']['total'] >= 1000, a.get('summary')
+    g = app.route('GET', '/api/monitor/ontology/graph', {'status': ['accepted'], 'limit': ['50']}, {}, basic_ok=True)
+    assert g['summary']['edges'] >= 1 and any(e['status'] == 'accepted' for e in g['edges']), g['summary']
+    v = app.route('GET', '/api/monitor/ontology/visual', {'status': ['all']}, {}, basic_ok=True)
+    assert v['summary']['existing_nodes'] >= 1 and v['summary']['new_nodes'] >= 1, v['summary']
+    pid = CON.execute("SELECT id FROM monitor_ontology_proposal WHERE kind='node' ORDER BY score DESC LIMIT 1").fetchone()['id']
+    f = app.route('GET', '/api/monitor/ontology/focus', {'pid': [pid]}, {}, basic_ok=True)
+    assert f['summary']['chain_nodes'] >= 1 and f['nodes'], f['summary']
+    oa = app.route('GET', '/api/monitor/ontology/candidates', {'status': ['all'], 'limit': ['50']}, {}, basic_ok=True)
+    assert oa['summary']['total']['all'] >= 1 and len(oa['rows']) >= 1, oa['summary']
+
+
 @case('不改平台 identity / world_version')
 def test_no_platform_mutation():
     w1 = store.World(CON).version
@@ -288,7 +565,7 @@ def test_mcp():
     import asyncio
     mcp = mcp_server.create_server()
     tools = asyncio.run(mcp.list_tools())
-    assert len(tools) == 12, [t.name for t in tools]
+    assert len(tools) == 20, [t.name for t in tools]
 
 
 def main():
