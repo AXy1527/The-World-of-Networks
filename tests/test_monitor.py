@@ -367,8 +367,13 @@ def test_evidence():
     from wlp.agents.monitor import evidence
     r = evidence.build(CON)
     assert r['clusters'] > 0, r
-    assert isinstance(evidence.clusters(CON), list)
-    assert isinstance(evidence.conflicts(CON), list)
+    cls = evidence.clusters(CON, limit=5)
+    assert isinstance(cls, list) and (not cls or isinstance(cls[0].get('members'), list))
+    cs = evidence.conflicts(CON)
+    assert isinstance(cs, list)
+    if cs:
+        cl = cs[0]['claims'][0]
+        assert cl.get('item') and cl['item'].get('title'), cl
 
 
 @case('因果假设账本')
