@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>网链推演：需求、服务问题与推演规则（OODA）</title>
+<style>
+:root{--bg:#F5F4EF;--panel:#fff;--ink:#18212B;--ink2:#47525E;--ink3:#8A939D;--line:#E4E1D9;--sim:#5546A6;--simS:#ECE9F7;--ev:#B0602A;--evS:#F6EADF;--plan:#2C7756;--planS:#E3F1E9;--acc:#1E5D69;--accS:#E5EFEF;--neg:#B4432E;--negS:#FBEAE6}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.78 -apple-system,"PingFang SC","Noto Sans SC",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:48px 28px 100px}
+h1,h2,h3,h4{font-family:"Noto Serif SC","Songti SC",serif;line-height:1.35}
+h1{font-size:30px;margin:6px 0 10px}h2{font-size:22px;margin:48px 0 12px;padding-top:20px;border-top:1px solid var(--line)}h3{font-size:17px;margin:26px 0 8px}h4{font-size:15px;margin:18px 0 6px;color:var(--ink2)}
+.ey{font-size:12px;letter-spacing:.2em;color:var(--sim);font-weight:600}
+.lead{color:var(--ink2);font-size:15.5px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 22px;margin:14px 0}
+.tldr{background:var(--simS);border:0}.tldr b{color:var(--sim)}
+table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--panel);border-radius:12px;overflow:hidden;border:1px solid var(--line);margin:12px 0}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid #EEECE6;vertical-align:top}th{background:#F0EEE8;font-weight:600;color:var(--ink2);font-size:12.5px}
+code,.mono{font-family:"SF Mono",Menlo,monospace;font-size:12.5px;background:#F0EEE8;padding:1px 5px;border-radius:5px}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#F0EEE8;white-space:nowrap}
+.pill.o{background:var(--accS);color:var(--acc)}.pill.r{background:var(--simS);color:var(--sim)}.pill.d{background:var(--evS);color:var(--ev)}.pill.a{background:var(--planS);color:var(--plan)}.pill.n{background:var(--negS);color:var(--neg)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.note{font-size:13px;color:#6E5420;background:#F6EED9;border-radius:10px;padding:10px 14px;margin:12px 0}
+.warn{font-size:13px;color:#7E2A1B;background:var(--negS);border-radius:10px;padding:10px 14px;margin:12px 0}
+ul,ol{padding-left:22px}li{margin:3px 0}
+.eq{font-family:"SF Mono",Menlo,monospace;background:var(--panel);border:1px dashed #CFCBC1;border-radius:10px;padding:12px 16px;font-size:13px;margin:10px 0;white-space:pre-wrap;line-height:1.7}
+.rule{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--sim);border-radius:10px;padding:12px 16px;margin:10px 0;font-size:14px}
+.rule .id{font-family:"SF Mono",Menlo,monospace;font-size:12px;color:var(--sim);font-weight:700;margin-right:8px}
+.rule.o{border-left-color:var(--acc)}.rule.o .id{color:var(--acc)}
+.rule.d{border-left-color:var(--ev)}.rule.d .id{color:var(--ev)}
+.rule.a{border-left-color:var(--plan)}.rule.a .id{color:var(--plan)}
+.rule.g{border-left-color:#8A939D}.rule.g .id{color:#5F6872}
+.ooda{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}
+.ooda div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:13px;border-top:4px solid}
+.ooda b{display:block;font-family:"Noto Serif SC",serif;font-size:16.5px;margin-bottom:4px}
+.ooda .o1{border-top-color:var(--acc)}.ooda .o1 b{color:var(--acc)}
+.ooda .o2{border-top-color:var(--sim)}.ooda .o2 b{color:var(--sim)}
+.ooda .o3{border-top-color:var(--ev)}.ooda .o3 b{color:var(--ev)}
+.ooda .o4{border-top-color:var(--plan)}.ooda .o4 b{color:var(--plan)}
+.case{background:#FBFAF6;border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin:14px 0}
+.case h4{margin-top:0;color:var(--ink)}
+.toc{columns:2;font-size:13.5px}.toc a{color:var(--ink2);text-decoration:none}.toc a:hover{color:var(--sim)}
+small{color:var(--ink3)}
+svg text{font-family:-apple-system,"PingFang SC",sans-serif}
+@media(max-width:760px){.two,.ooda{grid-template-columns:1fr}.toc{columns:1}}
+</style>
+</head>
+<body><main>
+<div class="ey">网链世界平台 · 推演模块 · 需求与规则 · 2026-12-15</div>
+<h1>网链推演：需求、服务问题与推演规则</h1>
+<p class="lead">这份文档回答三件事：推演到底服务谁、解决什么问题（从一个真实案例出发）；相关工作是怎么做的、我们从中取什么；以及整个推演的规则——按 OODA（观察—判断—决策—行动）组织，每一条都给出定义、公式、参数来源和对应代码。</p>
+
+<div class="box tldr">
+<b>结论先行</b>
+<ul>
+<li><b>推演服务的不是「预测未来」，而是「在不确定下选行动」。</b>用户是省市产业主管部门和产业研究员；他们要回答的问题只有四类：会波及谁、多严重多久、我做什么有用、来不来得及。凡是回答不了「做什么」的推演都只是叙事。</li>
+<li><b>一次推演 = 一个 OODA 回路在网链上的展开。</b>观察（事件/态势进来）→ 判断（定情景、定锚点、定规则，把世界缩到可算的子图）→ 决策（人和主体在封闭动作集里选干预）→ 行动（干预带时滞改变网链，下一期再观察）。<b>判断（Orient）是核心</b>——Boyd 原意如此，我们的「情景预设 + 规则卡 + 可传导诊断」都属于这一环。</li>
+<li><b>规则严格分三层：</b>世界规则（网链怎么传，确定性、可复现、引擎算）；主体规则（谁在什么条件下做什么，封闭动作集，规则或大模型选、引擎算后果）；治理规则（结论放在哪、引用什么、何时过期）。数字一律由引擎算，大模型只做理解、选择与写作。</li>
+<li><b>和三家对标：</b>取 MiroFish 的「逐轮激活主体 + 定时事件 + 过程可见」，取中科闻歌决策机的「State–Action–Outcome 世界模型 + 复盘比对」，取 Palantir 的「本体上分叉情景、动作受治理、决策可回写可学习」。不取的：MiroFish 的社交传播语义、决策机的概率生成、Palantir 的生产写回（我们只写假设区）。</li>
+<li><b>还差的三件：</b>①复盘——推演判断与真实结果比对（决策机已有，我们没有）；②概率——现在给的是单一路径，没有分支与置信度；③参数校准——所有系数都是我方设定，标 H（假设）。第 7 节给出路线。</li>
+</ul>
+</div>
+
+<div class="box toc">
+<b>目录</b>
+<ol>
+<li><a href="#s1">推演服务谁、解决什么问题</a></li>
+<li><a href="#s2">贯穿案例：杭州一家减速器工厂停产三个月</a></li>
+<li><a href="#s3">相关工作：MiroFish · 中科闻歌决策机 · Palantir</a></li>
+<li><a href="#s4">OODA：推演的骨架</a></li>
+<li><a href="#s5">推演规则（严格定义）</a></li>
+<li><a href="#s6">案例按规则走一遍</a></li>
+<li><a href="#s7">边界、未校准项与下一步</a></li>
+<li><a href="#s8">附：术语、参数总表、代码位置</a></li>
+</ol>
+</div>
+
+<!-- ======================================================= 1 -->
+<h2 id="s1">1　推演服务谁、解决什么问题</h2>
+
+<h3>1.1 用户和他们的决策</h3>
+<table>
+<tr><th style="width:18%">用户</th><th style="width:30%">他们要做的决策</th><th>推演要给他们的东西</th></tr>
+<tr><td><b>省经信厅 / 市产业主管部门</b><br><small>产业链链长办、强链补链专班</small></td><td>一个外部冲击发生了，要不要介入、介入哪几家、用什么手段（保供协调 / 扶持政策 / 补链招商）</td><td>省内谁会被波及（企业名单）、第几个月开始疼、疼多久；每种手段生效要多久、能压下多少；不介入的代价</td></tr>
+<tr><td><b>产业链研究员</b><br><small>智库、链长办参谋</small></td><td>路线图里哪条链会因为这个事件降档、2030 目标还能不能达成、要不要调整项目清单</td><td>链内节点降档与链位势变化、有项目 / 无项目对照、哪些项目值得加码</td></tr>
+<tr><td><b>项目策划方</b><br><small>市科技局、园区、龙头企业</small></td><td>在链上某个空白节点做一个项目值不值；做在哪个节点、多大规模</td><td>项目建成后对链位势的提升；遇到断供时项目能扛住多少（压力测试）</td></tr>
+</table>
+<p>三类用户的共同点：<b>他们要的不是「未来会怎样」的预言，而是「我现在做什么、来得及吗」。</b>这决定了推演必须能回答行动问题，而不仅是传导问题。</p>
+
+<h3>1.2 推演要回答的四个问题（服务问题的严格定义）</h3>
+<p>给定一个起点（事件 / 假设冲击 / 项目），推演服务必须回答以下四个问题，且每个答案都能追溯到编号事实：</p>
+<table>
+<tr><th style="width:6%">#</th><th style="width:22%">问题</th><th style="width:36%">形式化</th><th>输出物</th></tr>
+<tr><td>Q1</td><td><b>会波及谁</b></td><td>在网链 G 上，从锚点 s 出发、按情景方向可达，且累计冲击超过阈值 θ 的环节集合 H</td><td>受影响环节、所在链与链内节点、省内挂接企业</td></tr>
+<tr><td>Q2</td><td><b>多严重、多久</b></td><td>对每个 v∈H：首达期 t<sub>first</sub>、峰值期 t<sub>peak</sub>、峰值 x<sub>peak</sub>、持续期、累计冲击 A(v)=Σ<sub>t</sub>x<sub>v</sub>(t)</td><td>逐期曲线、到达原因（经谁、什么通道、库存挡了几期）、链位势降档</td></tr>
+<tr><td>Q3</td><td><b>做什么有用</b></td><td>对干预集合 I，比较 A(I) 与反事实 A(∅)：效果 = 1 − A(I)/A(∅)</td><td>干预台账、反事实对照、主体动作与效果</td></tr>
+<tr><td>Q4</td><td><b>来不来得及</b></td><td>干预生效期 t<sub>eff</sub>=t<sub>decide</sub>+lag 与冲击窗口 [t<sub>s</sub>, t<sub>s</sub>+D) 的关系</td><td>「赶得上 / 赶不上」判定；赶不上的动作单列</td></tr>
+</table>
+<div class="note">为什么主指标是「累计冲击」而不是峰值：持续性冲击下，绝大多数干预压下的是「持续多久」，不是「最坏一期多坏」。只看峰值会把有效的干预判成无效。峰值作为辅助指标保留。</div>
+
+<h3>1.3 推演不服务什么（边界）</h3>
+<ul>
+<li><b>不预测价格和产值。</b>冲击强度是 0—1 的相对量（供给缺口比例），不折算成元。</li>
+<li><b>不替代决策。</b>推演给出「如果这样做会怎样」，不给出「你应该这样做」的命令；建议只从推演事实生成，标明前提。</li>
+<li><b>不改写世界。</b>推演结论存在假设区，不修改事实区的网链、企业、项目（Palantir 的 scenario 是 fork，同理）。</li>
+<li><b>不做开放式社会舆情模拟。</b>MiroFish 模拟的是社交网络上的观点传播；我们模拟的是供应网络上的供给缺口传播。主体的动作是封闭集，不是自由发帖。</li>
+</ul>
+
+<!-- ======================================================= 2 -->
+<h2 id="s2">2　贯穿案例：杭州一家减速器工厂停产三个月</h2>
+<p>以下数据全部来自平台当前的世界库（iChainWorld 平台同步的 L4 节点、供应关系、企业产品表；路线图 104 条链、1006 个项目），不是编的。</p>
+
+<div class="case">
+<h4>事件原文（中枢事件 EV-evc-demo-reducer-halt-001，2026-11-28）</h4>
+<p>「杭州良质关节科技精密减速器工厂停产检修三个月，期间精密减速器暂停对外供货。」</p>
+<table>
+<tr><th style="width:22%">要素</th><th>平台里的事实</th></tr>
+<tr><td>事件主体</td><td>杭州良质关节科技有限公司（企业产品表挂接在「减速器」环节）</td></tr>
+<tr><td>锚点环节</td><td>减速器 <code>B4.02.04.U02</code>（平台 L4 节点，人形/具身机器人板块上游）</td></tr>
+<tr><td>直接下游（平台确认的供应关系）</td><td>关节模组/执行器、旋转关节、一体化关节——均为<b>零部件</b>通道，依赖度 0.51—0.55，可替代度 0.2，时滞 2 期</td></tr>
+<tr><td>二级下游</td><td>一体化关节 → 执行器总成、人形机器人本体、四足机器人本体、特种/协作机器人</td></tr>
+<tr><td>同环节省内企业（13 家）</td><td>宁波中大力德、浙江环动机器人关节、浙江来福谐波、双环传动(嘉兴)、恒丰泰精密、浙江夏厦精密、浙江丰立智能、杭州杰牌传动……</td></tr>
+<tr><td>路线图链</td><td><b>机器人一体化关节模组产业链</b>（C095，现状「领先」、2030 目标「领先」，特色强链，16 个链内节点，8 个项目）；机器人灵巧手产业链（C093）</td></tr>
+</table>
+</div>
+
+<h3>2.1 用户在这个案例里真正想问的</h3>
+<table>
+<tr><th style="width:18%">用户</th><th>原话（典型）</th><th style="width:28%">对应服务问题</th></tr>
+<tr><td>省经信厅装备处</td><td>「良质停产会不会影响到宇树、云深处这些整机厂？什么时候开始？」</td><td>Q1 + Q2</td></tr>
+<tr><td>省经信厅装备处</td><td>「我们要不要组织中大力德、环动这几家扩产顶上？顶得上吗？」</td><td>Q3 + Q4</td></tr>
+<tr><td>链长办研究员</td><td>「关节模组链是我们的特色强链、目标『领先』，这次会不会掉档？掉了 2030 还回得来吗？」</td><td>Q2（链位势）+ Q3</td></tr>
+<tr><td>宁波市科技局</td><td>「链上『精密磨削与减速器加工设备』是薄弱节点。如果在宁波上一个硬齿面磨削装备项目，下次再有停产能不能扛住？」</td><td>Q3（项目）+ 压力测试</td></tr>
+</table>
+
+<h3>2.2 这个案例暴露了哪些推演必须处理的难点</h3>
+<ol>
+<li><b>冲击不是一次性的。</b>停产三个月是持续 3 期的供给缺口，结束后还有复产爬坡；不能只在第 0 期打一次。</li>
+<li><b>下游不是立刻疼。</b>整机厂手里有库存，零部件通道约 0.6 个月；替代供应商要认证，零部件约 6 期才完全到位。</li>
+<li><b>行动有时滞。</b>同环节企业扩产要爬坡 3 期；政府扶持政策要 9 期才见效——比停产本身还长，必然「来不及」。</li>
+<li><b>行动是局部的。</b>一家整机厂动用库存只缓冲它自己，不改变整个环节的缺口；但替代方扩产补的是冲击源的缺口，惠及所有下游。</li>
+<li><b>结论要落到链位势。</b>研究员关心的不是「一体化关节冲击 0.34」，而是「关节模组链会不会从领先掉到较强」。</li>
+<li><b>项目要能参与。</b>宁波的项目要 18 个月建成；它对这次停产没用，但对下一次有用——推演要能表达「项目建成后再发生冲击」。</li>
+</ol>
+<p>第 5 节的每一条规则都对应这里的一个或多个难点。</p>
+
+<!-- ======================================================= 3 -->
+<h2 id="s3">3　相关工作：MiroFish · 中科闻歌决策机 · Palantir</h2>
+
+<h3>3.1 MiroFish（开源群体智能推演引擎，666ghj/MiroFish，AGPL-3.0）</h3>
+<p>MiroFish 把一份种子材料（新闻、报告）变成一个「数字平行世界」，让成百上千个 LLM 主体在模拟社交平台上逐轮行动，观察舆论如何演化。读源码（<code>simulation_config_generator.py</code>、<code>run_twitter_simulation.py</code>）得到它的核心规则：</p>
+<table>
+<tr><th style="width:24%">机制</th><th>MiroFish 怎么做</th><th style="width:30%">我们对应的规则</th></tr>
+<tr><td>五步流水线</td><td>图谱构建 → 环境搭建（生成主体画像与模拟配置）→ 开始模拟 → 报告生成 → 深度互动（访谈主体）</td><td>工作室 01 定位 → 02 搭建 → 03 逐期推演 → 04 报告；访谈已实现</td></tr>
+<tr><td>时间推进</td><td>离散轮次，每轮 = <code>minutes_per_round</code>（默认 60 分钟），共 <code>total_simulation_hours</code>（默认 72 小时）</td><td>离散期，一期 ≈ 一月（R-G1）</td></tr>
+<tr><td>主体激活</td><td>每轮按时段倍率（高峰 1.5×、凌晨 0.05×）决定激活人数，再按每个主体的 <code>active_hours</code> 与 <code>activity_level</code> 随机抽取</td><td>主体按「冲击是否到达本环节」与「是否已做过该动作」激活（R-D2），确定性、可复现</td></tr>
+<tr><td>主体属性</td><td><code>activity_level</code> 活跃度、<code>response_delay</code> 响应延迟、<code>influence_weight</code> 影响力、<code>stance</code> 立场、<code>sentiment_bias</code></td><td>产能份额（影响力）、库存月数、切换时滞（响应延迟）、角色（立场）——全部取自企业产品表与网链，不由模型编</td></tr>
+<tr><td>传播规则</td><td>推荐算法：新鲜度 0.4 + 热度 0.3 + 相关性 0.3；病毒阈值；回声室强度</td><td>传导通道权重、库存缓冲、替代爬坡、余波（时间衰减）、牛鞭放大（R-O 系列）</td></tr>
+<tr><td>定时事件</td><td><code>scheduled_events</code>：在指定轮次注入新帖</td><td>干预 <code>shock</code>：在指定期、指定环节注入冲击（R-A1）</td></tr>
+<tr><td>记忆</td><td>Zep 图谱记忆，模拟中的行动回写记忆</td><td>主体记忆 = 已做过的动作集合（每个动作最多一次）</td></tr>
+<tr><td>过程可见</td><td>实时动作流、进度、日志控制台</td><td>逐期帧、时间线、控制台、可暂停可干预</td></tr>
+</table>
+<p><b>我们取：</b>逐轮激活主体的结构、定时事件注入、全流程可见的产品形态、报告与访谈。<b>不取：</b>随机激活（我们要可复现）、LLM 生成主体人设（我们的主体是真实企业）、社交传播语义（我们传的是供给缺口）、让 LLM 直接决定世界状态（我们只让它选动作）。</p>
+
+<h3>3.2 中科闻歌决策机 Decitron（通用决策大模型，2026-06 发布）</h3>
+<p>据中科闻歌官方介绍（2026-06 发布稿、2026-07 问答、2026-11「复盘」上新）：</p>
+<table>
+<tr><th style="width:24%">机制</th><th>决策机怎么做</th><th style="width:30%">我们对应 / 差距</th></tr>
+<tr><td>世界模型</td><td>把新闻、政策、事件、市场信号转成 <b>State–Action–Outcome</b> 框架：当前世界处于什么状态、关键主体能采取哪些行动、行动后可能有什么结果</td><td>完全一致：状态 = 各环节逐期冲击；动作 = 封闭动作集；结果 = 累计冲击、链位势</td></tr>
+<tr><td>多智能体推演</td><td>对国家、企业、市场、公众、监管者建模，刻画目标、约束、资源、偏好、行动空间；每轮模拟各主体选择如何改变世界状态、触发下一轮博弈</td><td>一致；我们的主体是企业与政府，行动空间按角色封闭</td></tr>
+<tr><td>博弈求解</td><td>「大模型负责理解和生成信息，决策求解器负责计算和求解世界」；2000 多个求解方法做成算子（因果推断、概率更新、策略均衡、路径优化）</td><td>原则一致（数字由引擎算）；<b>差距</b>：我们没有策略均衡与路径优化，主体是规则响应而非博弈</td></tr>
+<tr><td>概率与分支</td><td>输出多条分支与概率（如美联储降息案例推出 14 条分支）</td><td><b>差距</b>：我们输出单一确定性路径；项目策划有蒙特卡洛达标概率，传导没有</td></tr>
+<tr><td>问题澄清</td><td>连续提问，了解用户身份、立场、关注重点，再定推演目标</td><td>我们的「起点三页签 + 情景预设」是结构化澄清；没有对话式澄清</td></tr>
+<tr><td>复盘</td><td>预判时间到期的推演自动进入复盘区：推演判断 vs 真实结果，给命中评级</td><td><b>差距</b>：我们有「结论过期」判定，但没有「结论兑现」判定。监测侧的假设账本是同一思路，尚未接到推演</td></tr>
+<tr><td>全球信号</td><td>新闻链接 / 订阅信号直接作为推演起点或背景</td><td>一致：中枢事件、监测动态可作起点，态势事件可作干预注入</td></tr>
+</table>
+<p><b>我们取：</b>S-A-O 世界模型表述、「大模型理解 + 求解器计算」分工、复盘闭环。<b>暂不取：</b>概率分支（需要先有参数分布，见第 7 节）。</p>
+
+<h3>3.3 Palantir Foundry / AIP Ontology（决策中心的本体）</h3>
+<p>据 Palantir 官方文档（<i>Why create an Ontology</i>、<i>Operational applications</i>、<i>Action types</i>、<i>Scenarios</i>）：</p>
+<table>
+<tr><th style="width:24%">机制</th><th>Palantir 怎么做</th><th style="width:30%">我们对应</th></tr>
+<tr><td>本体是「决策中心」的</td><td>把决策的四要素——数据、逻辑、动作、安全——放进同一个系统；不只是数据中心</td><td>本体中枢：事实区（数据）+ 模型层（逻辑）+ 动作目录（动作）+ 分区守卫（安全）</td></tr>
+<tr><td>Scenario 是 fork</td><td>在本体上分叉，应用一个或多个 action（可调用模型），看世界在各选项下会怎样，<b>不写回生产系统</b>；多个 scenario 并排比较</td><td>推演 = 假设区上的分叉；反事实对照 = 同一情景不做干预的另一个分叉</td></tr>
+<tr><td>Action type</td><td>动作是受治理的事务：参数、提交条件、谁能执行、副作用；AI 默认只能「暂存」，人审后提交</td><td>干预只有 <code>shock</code> / <code>sub</code> / <code>cover</code> 三种原语；主体动作是封闭集，每个映射到中枢行动类型</td></tr>
+<tr><td>从决策中学习</td><td>每个数据、逻辑、动作都进入端到端的决策血缘，作为训练与提示的素材</td><td>推演记前提摘要（世界版本、对照版本、内核摘要），前提变即过期；复盘待做</td></tr>
+<tr><td>Operational app 五步</td><td>从决策出发 → 只展示决策需要的信息 → 提交前测试影响（scenario）→ 在同一处执行 → 闭环</td><td>工作室：从起点出发 → 定位只取可达子图 → 推演 + 干预 + 对照 → 报告 → （待）回写到方案库</td></tr>
+</table>
+<p><b>我们取：</b>fork 而非改写、动作受治理、决策血缘与过期。<b>不取：</b>写回生产系统——平台是研究工具，推演结论永不改事实区。</p>
+
+<h3>3.4 三家对照小结</h3>
+<table>
+<tr><th style="width:18%">维度</th><th>MiroFish</th><th>决策机</th><th>Palantir</th><th style="width:22%"><b>网链推演（我们）</b></th></tr>
+<tr><td>世界是什么</td><td>社交平台</td><td>通用 S-A-O 状态空间</td><td>企业本体</td><td><b>产业网链</b>（2632 个 L4 环节、4111+2102 条供应关系）</td></tr>
+<tr><td>谁在动</td><td>LLM 人设主体</td><td>国家/企业/市场主体</td><td>人与 AI agent</td><td><b>真实省内企业 + 政府</b></td></tr>
+<tr><td>谁算结果</td><td>LLM 行动 + 平台规则</td><td>求解器</td><td>模型 + 函数</td><td><b>确定性引擎</b></td></tr>
+<tr><td>大模型做什么</td><td>生成人设、发帖、报告</td><td>理解、生成、解释</td><td>推荐、暂存动作</td><td><b>抽取、选动作（封闭集）、写作（只引事实编号）</b></td></tr>
+<tr><td>输出</td><td>舆论演化 + 报告</td><td>多分支概率 + 复盘</td><td>方案对照 + 执行</td><td><b>单路径 + 反事实对照 + 报告</b></td></tr>
+<tr><td>闭环</td><td>访谈</td><td>复盘</td><td>写回 + 学习</td><td>过期判定（复盘待做）</td></tr>
+</table>
+
+<!-- ======================================================= 4 -->
+<h2 id="s4">4　OODA：推演的骨架</h2>
+<p>OODA 是 John Boyd 提出的决策循环：<b>观察（Observe）→ 判断（Orient）→ 决策（Decide）→ 行动（Act）</b>，行动改变环境，再观察。Boyd 强调两点：一是<b>判断是核心</b>——同样的观察，经过不同的心智模型、经验与文化，会得出完全不同的理解；二是判断可以直接「隐式引导与控制」行动，熟练者不必每次都显式决策。</p>
+<p>我们把 OODA 用在<b>两个尺度</b>上：</p>
+
+<div class="ooda">
+<div class="o1"><b>Observe 观察</b>态势感知把世界的变化收进来：事件、监测动态、用户假设。<br><small>原料，不加判断</small></div>
+<div class="o2"><b>Orient 判断</b>把变化放进网链世界里理解：定情景、定锚点、定规则、定子图、定主体。<br><small>核心：决定「怎么看」</small></div>
+<div class="o3"><b>Decide 决策</b>在封闭动作集里选干预：人选（突发事件、项目），主体选（扩产、切换、协调）。<br><small>只选，不算后果</small></div>
+<div class="o4"><b>Act 行动</b>干预带时滞改变网链：冲击注入、可替代度提升、缺口补齐。引擎推进一期。<br><small>改变世界 → 回到观察</small></div>
+</div>
+
+<h3>4.1 外环：一次推演是一个完整 OODA</h3>
+<table>
+<tr><th style="width:12%">阶段</th><th style="width:30%">平台环节</th><th>输入 → 输出</th><th style="width:18%">工作室步骤</th></tr>
+<tr><td><span class="pill o">O</span> 观察</td><td>态势感知 · 事件库 · 用户输入</td><td>原文 / 监测动态 / 用户选择 → 起点 origin</td><td>首页：选起点</td></tr>
+<tr><td><span class="pill r">O</span> 判断</td><td>中枢函数 event_to_scenario · 情景预设 · 可传导诊断 · 世界搭建</td><td>起点 → 情景（小类、预设、强度、持续期、形态）+ 锚点 + 规则卡 + 子图 + 主体</td><td>01 情景定位 · 02 世界搭建</td></tr>
+<tr><td><span class="pill d">D</span> 决策</td><td>人的干预 · 主体规则 / 大模型选动作 · 项目设计</td><td>当期状态 → 干预集合（带生效期）</td><td>03 推演中暂停加干预；主体每期决策</td></tr>
+<tr><td><span class="pill a">A</span> 行动</td><td>内核 loop.run 推进一期</td><td>状态(t) + 本期生效干预 → 状态(t+1)</td><td>03 逐期推演</td></tr>
+<tr><td>闭环</td><td>报告 · 过期判定 · （待）复盘</td><td>全部逐期状态 → 四问的答案 + 前提摘要；真实结果到来后比对</td><td>04 推演报告</td></tr>
+</table>
+
+<h3>4.2 内环：每一期是一个小 OODA</h3>
+<p>推演内部的每一期 t，引擎按固定顺序执行（这就是 Boyd 说的「快速循环」——每期都重新观察）：</p>
+<div class="eq">for t in 0 … T:
+  Observe  ① 结算本期：外部冲击 ext(t) ⊕ 到达 arr(t) ⊕ 余波 → 每个环节的状态 x(t)
+  Orient   ② 主体读取自己所在环节的 x(t)、冲击源强度、剩余持续期、已做动作
+  Decide   ③ 主体按规则（或大模型）在封闭动作集里选一个动作；人工干预按计划排队
+  Act      ④ 本期生效的干预改边 / 补缺口 / 注入冲击；沿边传导，在 t + 时滞 到达
+  （记录本期帧：谁到达、谁行动、谁生效）</div>
+<div class="note">内环里「判断」只读本期观察（不预知未来），这保证了主体决策没有「先知」——它在第 2 期不知道冲击会在第 3 期结束，只知道「事件说三个月、已经过了 2 个月」。</div>
+
+<h3>4.3 为什么判断（Orient）是核心</h3>
+<p>同一条「减速器停产」原文、同一强度 0.85，判断不同，结论天差地别（平台实算）：</p>
+<table>
+<tr><th style="width:28%">判断为</th><th>结果</th></tr>
+<tr><td>停产检修（骤停 3 期 + 复产爬坡）</td><td>波及 7 个环节，累计冲击 3.78，影响持续到第 7 个月，关节模组链领先 → 较强</td></tr>
+<tr><td>断供 · 出口管制（逐步收紧 12 期，替代受限）</td><td>波及 7 个环节，累计冲击 16.4（约 4.3 倍），影响持续到第 16 个月</td></tr>
+<tr><td>物流中断（衰减 3 期，库存是主缓冲）</td><td>只波及 3 个直接下游，累计冲击 1.64，第 5 个月消退</td></tr>
+<tr><td>锚点放在「一体化关节」而不是「减速器」</td><td>上游三条零部件通道全部看不见</td></tr>
+</table>
+<p>所以判断环必须：<b>①显式</b>（规则卡写出来给人看）；<b>②有依据</b>（原文动作词、平台节点编码）；<b>③可改</b>（用户可换预设、改强度、换锚点）；<b>④能诊断</b>（锚点传不出去时说清原因，给出上游替代）。</p>
+
+<!-- ======================================================= 5 -->
+<h2 id="s5">5　推演规则（严格定义）</h2>
+<p>规则编号：<b>R-G</b> 通用 · <b>R-O1</b> 观察 · <b>R-O2</b> 判断 · <b>R-D</b> 决策 · <b>R-A</b> 行动 · <b>R-V</b> 治理。每条给出定义、公式（如有）、参数与来源、代码位置。参数来源标记：<span class="pill">平台</span> 取自 iChainWorld 平台数据，<span class="pill">设定</span> 我方设定（未校准，知识状态 H），<span class="pill">原文</span> 从事件原文抽取。</p>
+
+<h3>5.0 通用规则（R-G）</h3>
+<div class="rule g"><span class="id">R-G1</span><b>时间离散。</b>推演按期推进，一期 ≈ 一月，期号 t = 0, 1, …, T。T 默认 = 起始期 + 持续期 + 10，取值 [12, 48]。<small>来源：设定。代码：<code>run.py · locate</code></small></div>
+<div class="rule g"><span class="id">R-G2</span><b>世界。</b>网链 G = (V, E)。V = 平台 L4 产品环节（2632 个）；E = 供应关系，每条边 e=(u→v) 带：依赖度 d<sub>e</sub>∈[0,1]、可替代度 s<sub>e</sub>∈[0,1]、时滞 ℓ<sub>e</sub>（期）、通道 c<sub>e</sub>∈{RAW 原材料, PART 零部件, EQUIP 装备, SERV 服务}、状态（confirmed 平台确认 / inferred 推断）。<small>来源：平台（4111 条 confirmed）+ 推断（2102 条 inferred，只连平台整块空白的 48 个 L3 板块内部）。代码：<code>hub/sim/network.py · inferred.py</code></small></div>
+<div class="rule g"><span class="id">R-G3</span><b>状态。</b>每个环节每期一个冲击强度 x<sub>v</sub>(t)∈[0,1]，表示该环节本期供给缺口占正常供给的比例（负向情景）或受益幅度（正向情景）。状态是相对量，不折算产值。</div>
+<div class="rule g"><span class="id">R-G4</span><b>确定性与可复现。</b>给定世界版本、情景、干预集合，推演结果唯一。不使用随机数（区别于 MiroFish 的随机激活）。大模型调用结果按输入摘要缓存，重跑不重调。</div>
+<div class="rule g"><span class="id">R-G5</span><b>数字归引擎，语言归模型。</b>任何数值（强度、期数、累计冲击、链评级、达标概率）只能由引擎计算。大模型只能：①从原文抽取（必须附原文引用，引用找不到即丢弃）；②在封闭动作集里选一个动作（选错退回规则）；③写作（只能引用事实编号，引用不存在即重写）。</div>
+
+<h3>5.1 观察（R-O1）：什么能成为推演起点</h3>
+<div class="rule o"><span class="id">R-O1.1</span><b>三类起点。</b>
+<ul>
+<li><b>事件</b>：已进入本体中枢的产业事件（时间窗内准入），带原文、主体、挂接的平台节点。</li>
+<li><b>假设冲击</b>：用户选一个环节 + 一个情景预设 + 强度 + 持续期。</li>
+<li><b>项目</b>：用户在路线图某条链的某个节点上设计的项目（自定义或大模型草案）。</li>
+</ul><small>代码：<code>run.py · start</code></small></div>
+<div class="rule o"><span class="id">R-O1.2</span><b>事件可推演的条件。</b>事件必须同时满足：①情景小类可计算（S1 供给中断、S2 产能扩张、S3 产能收缩、D1/D2 需求、T1 技术替代、L1 迁移、P1 政策、C1 成本）；②锚点能落到依赖图上的环节；③强度、持续期已知或可按预设补齐。不满足 ①② 的事件不能推演，列表中标红并写明原因。<small>代码：<code>hub/scenario.py · api.run_catalog</code></small></div>
+<div class="rule o"><span class="id">R-O1.3</span><b>参数取值优先级。</b>原文证据（如「三个月」→ 3 期）&gt; 大模型抽取（必须附原文引用）&gt; 人工补充 &gt; 情景预设典型值。每个参数记录来源与知识状态（I 推断 / H 假设）。预设补齐的参数在定位卡写明「按预设取」。<small>代码：<code>scenario.extract_params · run.locate</code></small></div>
+<div class="rule o"><span class="id">R-O1.4</span><b>观察不改世界。</b>事件进入中枢不改变网链；只有推演中的干预会改变推演内部的世界副本。</div>
+
+<h3>5.2 判断（R-O2）：把变化放进网链世界里理解</h3>
+<div class="rule"><span class="id">R-O2.1</span><b>情景小类判定。</b>按事件类型取默认小类；原文出现方向动作词时覆盖（停产 / 停供 / 断供 → S1；减产 / 限产 → S3；扩产 / 投产 → S2）；大模型抽取的小类须附原文引用。<small>代码：<code>scenario.build</code>，词表 <code>config/world_schema.yaml</code></small></div>
+<div class="rule"><span class="id">R-O2.2</span><b>情景预设选择。</b>小类映射到预设（11 种，见下表）；S1/S3 且原文含「管制、制裁、禁令、禁运、实体清单」→ 断供·出口管制；S1 且原文含「港口、物流、航运、封港、通关」→ 物流中断。用户可在定位卡改预设。<small>代码：<code>rules_v2.preset_for_subtype</code></small></div>
+
+<table>
+<tr><th>预设</th><th>方向</th><th>形态</th><th>典型强度/持续</th><th>库存</th><th>替代</th><th>余波</th><th>放大</th><th>传导折扣</th></tr>
+<tr><td><b>停产检修</b></td><td>下游</td><td>骤停</td><td>0.8 / 3</td><td>✓</td><td>爬坡</td><td>45%</td><td>—</td><td>1.0</td></tr>
+<tr><td><b>断供·出口管制</b></td><td>下游</td><td>逐步收紧</td><td>0.9 / 12</td><td>✓</td><td>爬坡，打五折</td><td>60%</td><td>—</td><td>1.0</td></tr>
+<tr><td>产能收缩</td><td>下游</td><td>骤停</td><td>0.4 / 6</td><td>✓</td><td>爬坡</td><td>40%</td><td>—</td><td>1.0</td></tr>
+<tr><td>物流中断</td><td>下游</td><td>衰减</td><td>0.6 / 3</td><td>✓</td><td>打八折</td><td>30%</td><td>—</td><td>1.0</td></tr>
+<tr><td>原材料涨价</td><td>下游</td><td>骤停</td><td>0.5 / 6</td><td>✓</td><td>打三折</td><td>70%</td><td>—</td><td>0.6</td></tr>
+<tr><td>需求扩张</td><td>上游</td><td>逐步收紧</td><td>0.5 / 9</td><td>—</td><td>五折</td><td>60%</td><td>×1.15/跳</td><td>1.0</td></tr>
+<tr><td>需求萎缩</td><td>上游</td><td>骤停</td><td>0.5 / 6</td><td>—</td><td>五折</td><td>60%</td><td>×1.15/跳</td><td>1.0</td></tr>
+<tr><td>产能扩张</td><td>下游</td><td>逐步收紧</td><td>0.5 / 12</td><td>—</td><td>五折</td><td>80%</td><td>—</td><td>1.0</td></tr>
+<tr><td>技术替代</td><td>双向</td><td>逐步收紧</td><td>0.5 / 12</td><td>—</td><td>五折</td><td>80%</td><td>—</td><td>0.8</td></tr>
+<tr><td>龙头迁出</td><td>下游</td><td>逐步收紧</td><td>0.6 / 12</td><td>✓</td><td>爬坡</td><td>60%</td><td>—</td><td>1.0</td></tr>
+<tr><td>政策扶持</td><td>下游</td><td>逐步收紧</td><td>0.4 / 12</td><td>—</td><td>五折</td><td>80%</td><td>—</td><td>1.0</td></tr>
+</table>
+<p><small>来源：全部为设定（H）。代码：<code>hub/sim/rules_v2.py · PRESETS</code></small></p>
+
+<div class="rule"><span class="id">R-O2.3</span><b>锚点定位。</b>事件 → 挂接的平台节点 → 该 L4 下与原文提及最匹配的产品环节；项目 → 链内节点 → 身份对照的产品环节（无对照时按名称相似度给候选，用户确认）。锚点必须在依赖图上。<small>代码：<code>scenario.anchor_of · project.concepts_of</code></small></div>
+<div class="rule"><span class="id">R-O2.4</span><b>可传导诊断（定位时必须做）。</b>计算锚点沿情景方向的直接邻居数与 8 跳内可达环节数。若为 0，必须向用户说明原因（如「该环节在推演图上没有下游依赖——它可能是链的末端产品」），并列出可替换的上游环节。不得静默给出「波及 0 个环节」的结论。<small>代码：<code>run.reach</code></small></div>
+<div class="rule"><span class="id">R-O2.5</span><b>世界搭建 = 取可达子图。</b>从锚点出发按情景方向与关系集 BFS 取 ≤8 跳子图，只在子图上推演。推演中若干预注入到子图外的环节，按需把该环节及其邻居接入（逐期扩展，不预生成全图）。<small>代码：<code>network.derive_view · loop.LiveNet.ensure</code></small></div>
+<div class="rule"><span class="id">R-O2.6</span><b>主体选取（真实企业，不编人设）。</b>
+<ul>
+<li><b>事件主体</b>：原文主体，且在企业产品表中挂接在锚点环节。</li>
+<li><b>替代供给方</b>：锚点环节的其他省内企业，按挂接产品数取前 5。</li>
+<li><b>下游使用方</b>：受影响环节的省内企业，按冲击到达先后、强度排序，每环节取前 5。</li>
+<li><b>政府</b>：省级产业主管部门 1 个。</li>
+<li>主体总数上限 30。</li>
+</ul>
+主体属性全部由数据决定：产能份额 = 本企业在该 L4 挂接产品数 / 该 L4 全部挂接产品数；库存月数 ∈ [1, 3]（按企业编码确定性取值）；切换时滞 = (1 − 本环节入边平均可替代度) × 12，至少 1 期；专精特新 / 小巨人标为「有能力」。<small>来源：平台企业产品表 + 设定。代码：<code>agents/swarm/env.py</code></small></div>
+<div class="rule"><span class="id">R-O2.7</span><b>规则卡可见。</b>本次推演采用的预设、形态、各机制开关与系数，必须以自然语言写在定位卡与报告「传导规则」一节。</div>
+
+<h3>5.3 行动规则·世界如何演化（R-A，内核）</h3>
+<p>这是推演的核心物理。每一期按 R-A1 → R-A6 的顺序执行。</p>
+
+<div class="rule a"><span class="id">R-A1</span><b>外部冲击按形态逐期施加。</b>冲击源 s 在第 t 期的外部冲击：
+<div class="eq">ext_s(t) = shape(t − t₀; D, σ) × (1 − cover(t))
+  骤停 step   : σ                     当 0 ≤ k &lt; D；复产爬坡 k = D → 0.5σ，k = D+1 → 0.25σ
+  逐步收紧 ramp: σ × min(1, (k+1)/3)   当 0 ≤ k &lt; D；之后同骤停的复产爬坡
+  脉冲 pulse  : σ 仅在 k = 0
+  衰减 decay  : σ × 0.75^k             当 0 ≤ k &lt; D
+其中 k = t − t₀，t₀ = 起始期（默认 0；项目压力测试为项目建成后），D = 持续期，σ = 强度
+cover(t) = 已生效的替代产能补上的缺口（R-A5）</div>
+用户在第 t 期注入的突发事件 shock(v, t, σ', D') 按骤停形态施加于环节 v。<small>代码：<code>rules_v2.shape_at · loop.run</code></small></div>
+
+<div class="rule a"><span class="id">R-A2</span><b>结算本期状态（多源合成 + 余波 + 本地补缺）。</b>
+<div class="eq">x_v(t) = [ 1 − (1 − ext_v(t)) × (1 − max(arr_v(t), p × x_v(t−1))) ] × (1 − cover_v)
+  arr_v(t) : 本期从上游到达的冲击（R-A3 计算，多条路径按 noisy-OR 合成）
+  p        : 余波系数（预设给定；冲击源本身不计余波）
+  cover_v  : 项目在 v 新增的本地供给抵掉的缺口比例（R-A6），上限 0.95</div>
+<b>为什么用 noisy-OR 而不是相加：</b>两个上游各缺 50%，下游不是缺 100%，而是「至少一处卡住」的概率 1 − 0.5 × 0.5 = 75%。相加封顶会高估多源冲击。<small>代码：<code>loop.Conduction2.settle</code></small></div>
+
+<div class="rule a"><span class="id">R-A3</span><b>沿边传导（库存缓冲 + 替代爬坡 + 通道权重）。</b>对每个本期 x<sub>u</sub>(t) &gt; θ 的环节 u，对每条沿情景方向的出边 e = (u→v)：
+<div class="eq">① 库存先顶：covered = min(inv_e, x_u(t))；inv_e −= covered；gap = x_u(t) − covered
+   inv_e 初值 = 通道库存月数 × 预设库存倍数；u 无缺口的期每期回补 0.25，至初值为止
+② 替代爬坡：ramp = min(1, (t − t_onset,e + 1) / 通道切换期)        （预设关闭爬坡时 ramp = 1）
+   sub = clamp( s_e × 预设替代折扣 × ramp + Δs_e(t) )                 Δs_e = 已生效干预的可替代度增量
+③ 传出：  y = min(1, gap × d_e × w_c × w_preset × α × amp) × (1 − sub)
+   α = 0.78 每跳衰减；amp = 牛鞭系数（逆流向上游时 &gt;1）
+④ 若 y &gt; θ：arr_v(t + ℓ_e) ← 1 − (1 − arr_v(t + ℓ_e)) × (1 − y)
+   记录 v 的到达原因（经 u、通道 c、库存挡了几期、替代到位率、时滞）</div>
+<table>
+<tr><th>通道 c</th><th>权重 w<sub>c</sub></th><th>库存（月）</th><th>替代到位期</th><th>说明</th></tr>
+<tr><td>RAW 原材料</td><td>1.0</td><td>1.0</td><td>4</td><td>大宗原料有安全库存，替代来源较多</td></tr>
+<tr><td>PART 零部件</td><td>1.0</td><td>0.6</td><td>6</td><td>需认证，替代慢</td></tr>
+<tr><td>EQUIP 装备</td><td>0.4</td><td>0</td><td>9</td><td>装备缺口先影响扩产与维护，对当期产出只传 40%；替代最慢</td></tr>
+<tr><td>SERV 服务</td><td>0.7</td><td>0</td><td>2</td><td>无库存，但替代快</td></tr>
+</table>
+<p><small>θ = 0.05（影响阈值）。来源：通道参数与 θ、α 为设定（H）；d<sub>e</sub>、s<sub>e</sub>、ℓ<sub>e</sub>、c<sub>e</sub> 为平台数据。代码：<code>loop.Conduction2.step · rules_v2.CHANNELS</code></small></p></div>
+
+<div class="rule a"><span class="id">R-A4</span><b>干预原语（只有三种）。</b>任何来源的干预——用户、主体、项目、态势事件——都必须表达为以下三种之一，带生效期 at 和（可选）爬坡期 ramp：
+<table>
+<tr><th style="width:16%">原语</th><th>作用</th><th style="width:36%">典型来源</th></tr>
+<tr><td><code>shock</code></td><td>在环节 v、第 at 期起，注入强度 σ 的冲击，持续 D 期</td><td>用户突发事件；态势感知的后续事件</td></tr>
+<tr><td><code>sub</code></td><td>从 at 起分 ramp 期，提升一组边的可替代度 Δs（上限 0.9）。作用范围：进入 v 的边（默认）/ 从 v 出发的边（scope=out）/ 全部受影响边（node 为空）</td><td>企业切换供应商（入边）；项目新增本地来源（出边）；研发攻关（入边）；政府协调与政策（全部）</td></tr>
+<tr><td><code>cover</code></td><td>从 at 起分 ramp 期，在环节 v 抵掉 Δc 比例的缺口（上限 0.95）</td><td>项目在本环节新增产能</td></tr>
+</table>
+同一期内的处理顺序：先 shock（可能把新环节拉进图），再 sub / cover（才能作用到新边）。<small>代码：<code>loop.run · _sub_targets</code></small></div>
+
+<div class="rule a"><span class="id">R-A5</span><b>替代方扩产补冲击源缺口。</b>替代供给方在第 t 期决定扩产，第 t + 3 期起（爬坡 3 期）在冲击源上补上缺口：
+<div class="eq">cover_src = min(0.15, 产能份额 × 0.5 × (有能力 ? 1.2 : 1))
+cover(t)  = Σ 已生效的 cover_src（R-A1 中从冲击源外部冲击里扣除）</div>
+<small>来源：设定。代码：<code>run.attach_swarm</code>，参数 <code>agents/swarm/rules.py</code></small></div>
+
+<div class="rule a"><span class="id">R-A6</span><b>项目的作用。</b>项目 = 在链内节点 n（对应产品环节 v）上的一次带建设周期的供给结构改变：
+<table>
+<tr><th>性质</th><th>建设期</th><th>爬坡期</th></tr>
+<tr><td>新建</td><td>18</td><td>6</td></tr><tr><td>续建</td><td>8</td><td>4</td></tr><tr><td>招引</td><td>12</td><td>6</td></tr><tr><td>攻关</td><td>24</td><td>6</td></tr>
+</table>
+<table>
+<tr><th>类型</th><th>cover（本环节补缺）</th><th>sub-out（下游可替代）</th><th>sub-in（上游可替代）</th></tr>
+<tr><td>制造</td><td>份额 × 1.0</td><td>份额 × 0.5</td><td>—</td></tr>
+<tr><td>研发</td><td>份额 × 0.3</td><td>份额 × 0.2</td><td>份额 × 0.5 + 0.15</td></tr>
+<tr><td>应用服务</td><td>份额 × 0.2</td><td>份额 × 0.4</td><td>—</td></tr>
+</table>
+生效期 = 开工期 + 建设期，分爬坡期线性到位。项目在链位势上的作用沿用策划引擎（逐年增益 + 成功率 + 蒙特卡洛 300 次）。<small>来源：设定。代码：<code>hub/project.py</code></small></div>
+
+<h3>5.4 决策规则（R-D）：谁在什么条件下做什么</h3>
+<div class="rule d"><span class="id">R-D1</span><b>封闭动作集。</b>
+<table>
+<tr><th style="width:16%">角色</th><th>可选动作</th><th style="width:34%">映射到干预原语</th></tr>
+<tr><td>事件主体</td><td>向政府上报 · 观望</td><td>不改网链（只计入上报数）</td></tr>
+<tr><td>替代供给方</td><td>扩产 · 动用库存 · 上报 · 观望</td><td>扩产 → 冲击源 cover（R-A5）</td></tr>
+<tr><td>下游使用方</td><td>动用库存 · 切换供应商 · 上报 · 观望</td><td>库存 → 不改网链（只缓冲本企业）；切换 → 本环节入边 sub = 0.30 × 产能份额</td></tr>
+<tr><td>政府</td><td>保供协调 · 出台扶持政策 · 启动补链招商 · 观望</td><td>协调 → 全部受影响边 sub +0.15（时滞 1）；政策 → sub +0.20（时滞 9）；招商 → sub +0.35（时滞 24）</td></tr>
+</table>
+每个动作对每个主体最多执行一次。每个动作映射到本体中枢的行动类型（<code>config/world_schema.yaml#actions</code>），测试校验无遗漏。</div>
+
+<div class="rule d"><span class="id">R-D2</span><b>激活与观察。</b>第 t 期主体只能观察：本环节当期冲击 x<sub>v</sub>(t)、冲击源当期强度、事件声明的剩余持续期 max(0, D − t)、全体上报数、自己已做过的动作。下游主体在冲击到达本环节前不激活。<b>主体不能观察未来。</b></div>
+
+<div class="rule d"><span class="id">R-D3</span><b>规则策略（默认，确定性）。</b>
+<ul>
+<li><b>事件主体</b>：t = 0 上报；之后观望。</li>
+<li><b>替代供给方</b>：冲击源强度 &gt; 0 且产能份额 &gt; 0 → 扩产。</li>
+<li><b>下游使用方</b>：冲击未到 → 观望；有库存未用 → 动用库存；剩余持续期 &gt; 切换时滞 → 切换供应商；否则 → 上报。</li>
+<li><b>政府</b>：上报数 ≥ 2 → 保供协调；已协调且剩余期 &gt; 9 → 出台政策；剩余期 &gt; 24 → 启动招商；否则观望。</li>
+</ul><small>代码：<code>agents/swarm/runner.py · rule_policy</code></small></div>
+
+<div class="rule d"><span class="id">R-D4</span><b>大模型策略（可选）。</b>大模型拿到与规则策略完全相同的观察，只能从该主体的动作集里选一个，并给出理由。选出集合外的动作、或理由声称了未发生的事实 → 退回规则策略。动作的效果、时滞仍由 R-A 计算。</div>
+
+<div class="rule d"><span class="id">R-D5</span><b>来不来得及（Q4 判定）。</b>动作生效期 t<sub>eff</sub> = t<sub>decide</sub> + 时滞。若 t<sub>eff</sub> ≥ t₀ + D（冲击已结束），该动作标记「生效时冲击已结束」，在报告中单列——它对这次无效，但可能对下一次有效。</div>
+
+<div class="rule d"><span class="id">R-D6</span><b>人的决策。</b>用户在任意暂停的期，可在任意环节加入 shock 或 sub；可删除已加的干预；每次增删后整体重算，并从当前期继续播放。用户干预不受动作集限制，但必须落为三种原语之一。</div>
+
+<h3>5.5 输出与对照（R-A 续）</h3>
+<div class="rule a"><span class="id">R-A7</span><b>受影响环节与指标。</b>v 属于受影响集合 ⇔ max<sub>t</sub> x<sub>v</sub>(t) &gt; θ 且 v ≠ 初始冲击源（注入环节承受的冲击计入）。
+<div class="eq">首达期 = 首个 x_v(t) &gt; θ 的 t；峰值期 = argmax_t x_v(t)；持续期 = 最后一个超阈期 − 首达期 + 1
+累计冲击 A(v) = Σ_t x_v(t)；总累计冲击 A = Σ_{v∈H} A(v)（主指标）
+等级：峰值 ≥ 0.6 高；≥ 0.3 中；否则低</div></div>
+
+<div class="rule a"><span class="id">R-A8</span><b>反事实对照（必做）。</b>每次推演同时跑对照分叉：
+<ul>
+<li>无主体时：对照 = 同一情景、<b>不做任何干预</b>。</li>
+<li>主体进场时：对照 = 同样的人工干预与项目、<b>主体不行动</b>；另附「什么都不做」。</li>
+<li>项目起点：对照 = <b>没有本次项目</b>（保留用户干预；主体进场时主体照常应对）。</li>
+</ul>
+效果 = 1 − A(本次) / A(对照)。</div>
+
+<div class="rule a"><span class="id">R-A9</span><b>链位势。</b>环节峰值 → 链内节点降档：峰值 ≥ 0.6 降 2 档，≥ 0.3 降 1 档（经身份对照，从产品环节落到路线图链内节点）。链评级 = 链内节点评级按份额加权后分档，以路线图官方评级为锚加模型评级变化量。2030 达标概率由策划引擎蒙特卡洛给出（已有项目 / 加本次项目 / 不行动三方案）。<small>代码：<code>loop.chains_under_impact · hub/plan.py</code></small></div>
+
+<h3>5.6 治理规则（R-V）</h3>
+<div class="rule g"><span class="id">R-V1</span><b>假设区。</b>推演、方案、多主体结果只写假设区（<code>sim_run</code>、<code>plan_record</code>）；写事实区的语句被守卫拒绝（<code>ZoneViolation</code>）。</div>
+<div class="rule g"><span class="id">R-V2</span><b>前提摘要与过期。</b>每次推演记录：世界版本、身份对照版本、内核摘要（<code>loop.py / engine.py / network.py / rules.py / rules_v2.py / inferred.py</code> 的源码摘要）、引用的态势事件。任一变化即标「过期」，并写明原因。</div>
+<div class="rule g"><span class="id">R-V3</span><b>事实编号与引用。</b>报告生成编号事实清单（F1, F2…）。大模型写的解读只能引用这些编号；引用不存在的编号即退回重写。</div>
+<div class="rule g"><span class="id">R-V4</span><b>推断关系的边界。</b>推断供应关系只在「平台整块空白」的 L3 板块内部连边；该板块出现任何平台确认边后，推断边自动不再加载。报告必须写明本次用到了多少条推断关系。</div>
+<div class="rule g"><span class="id">R-V5</span><b>口径与局限必写。</b>报告最后一节列出：哪些参数是设定未校准、推演期数是否短于长期措施的生效期、是否用了推断关系、企业挂接待复核。</div>
+
+<!-- ======================================================= 6 -->
+<h2 id="s6">6　案例按规则走一遍</h2>
+<p>减速器停产案例，不加主体、不加干预，按上面的规则在平台上实际运行（2026-12-15）：</p>
+
+<h3>6.1 观察 → 判断</h3>
+<table>
+<tr><th style="width:22%">规则</th><th>本案例</th></tr>
+<tr><td>R-O1.3 参数</td><td>强度 0.85（大模型据原文「暂停对外供货」，知识状态 I）；持续 3 期（原文「三个月」）</td></tr>
+<tr><td>R-O2.1 小类</td><td>原文动作词「停产」→ S1 供给中断</td></tr>
+<tr><td>R-O2.2 预设</td><td>S1，原文无管制 / 物流词 → <b>停产检修</b>：骤停 3 期 + 复产爬坡、库存缓冲、替代爬坡、余波 45%</td></tr>
+<tr><td>R-O2.3 锚点</td><td>减速器 <code>B4.02.04.U02</code></td></tr>
+<tr><td>R-O2.4 可传导</td><td>下游 3 条直接依赖，8 跳内可达 38 个环节</td></tr>
+<tr><td>R-O2.5 子图</td><td>39 个环节、79 条依赖</td></tr>
+<tr><td>R-O2.6 主体</td><td>23 个：事件主体 1（良质关节）、替代供给方 5（中大力德 24%、来福谐波 15%、环动 15%、恒丰泰 9%、双环嘉兴 6%，括号内为该环节产能份额）、下游使用方 16、政府 1</td></tr>
+</table>
+
+<h3>6.2 行动：逐期发生了什么</h3>
+<svg viewBox="0 0 940 330" style="width:100%;background:#fff;border:1px solid #E4E1D9;border-radius:12px;margin:10px 0">
+  <!-- 注释条（顶部，按期对齐） -->
+  <g font-size="11" fill="#47525E">
+    <rect x="62" y="12" width="118" height="34" rx="6" fill="#F5F4EF"/><text x="70" y="27">T0–T1 下游无感</text><text x="70" y="41" fill="#8A939D">零部件时滞 2 期</text>
+    <rect x="186" y="12" width="118" height="34" rx="6" fill="#F5F4EF"/><text x="194" y="27">T2 首达</text><text x="194" y="41" fill="#8A939D">库存 0.6 月先顶</text>
+    <rect x="310" y="12" width="150" height="34" rx="6" fill="#ECE9F7"/><text x="318" y="27" fill="#5546A6">T3–T4 最疼</text><text x="318" y="41" fill="#8A939D">库存耗尽、替代未到位</text>
+    <rect x="466" y="12" width="150" height="34" rx="6" fill="#F5F4EF"/><text x="474" y="27">T5 起 余波衰减</text><text x="474" y="41" fill="#8A939D">每期保留 45%</text>
+  </g>
+  <g font-size="11" fill="#8A939D">
+    <text x="60" y="318">T0</text><text x="120" y="318">T1</text><text x="180" y="318">T2</text><text x="240" y="318">T3</text><text x="300" y="318">T4</text><text x="360" y="318">T5</text><text x="420" y="318">T6</text><text x="480" y="318">T7</text><text x="540" y="318">T8</text><text x="600" y="318">T9</text><text x="660" y="318">T10</text>
+  </g>
+  <line x1="50" y1="300" x2="720" y2="300" stroke="#E4E1D9"/>
+  <polyline points="65,90 125,90 185,90 245,195 305,248 365,300 420,300" fill="none" stroke="#B4432E" stroke-width="2.4"/>
+  <text x="70" y="82" font-size="11" fill="#B4432E">0.85 停产</text>
+  <text x="312" y="238" font-size="11" fill="#B4432E">复产爬坡 50%→25%</text>
+  <polyline points="65,300 125,300 185,280 245,208 305,210 365,258 425,280 485,292 545,297 605,299" fill="none" stroke="#5546A6" stroke-width="2.4"/>
+  <circle cx="245" cy="208" r="4" fill="#5546A6"/><text x="196" y="200" font-size="11" fill="#5546A6">峰值 0.34</text>
+  <polyline points="65,300 365,300 425,286 485,290 545,295 605,298 665,299" fill="none" stroke="#2C7756" stroke-width="2.2"/>
+  <text x="430" y="278" font-size="11" fill="#2C7756">T6 到达 0.07</text>
+  <g font-size="12"><text x="740" y="94" fill="#B4432E">● 冲击源 减速器</text><text x="740" y="210" fill="#5546A6">● 一体化关节 等 3 个</text><text x="740" y="284" fill="#2C7756">● 整机 4 个</text></g>
+</svg>
+<table>
+<tr><th>环节</th><th>首达</th><th>峰值期</th><th>峰值</th><th>累计冲击</th><th>到达原因（R-A3 记录）</th></tr>
+<tr><td>一体化关节</td><td>T2</td><td>T3</td><td>0.342 中</td><td>1.07</td><td>经「减速器」零部件通道</td></tr>
+<tr><td>关节模组/执行器</td><td>T2</td><td>T3</td><td>0.327 中</td><td>1.03</td><td>经「减速器」零部件通道</td></tr>
+<tr><td>旋转关节</td><td>T2</td><td>T3</td><td>0.316 中</td><td>0.99</td><td>经「减速器」零部件通道</td></tr>
+<tr><td>人形机器人本体 等 4 个</td><td>T6</td><td>T6</td><td>0.066—0.068 低</td><td>0.17 各</td><td>经「一体化关节」零部件通道，库存挡了 2 期</td></tr>
+</table>
+<p><b>Q1/Q2 答案：</b>波及 7 个环节，最早第 2 个月到达，最疼在第 3—4 个月；总累计冲击 3.78。三个关节环节峰值 0.3 以上，经身份对照落到路线图「机器人一体化关节模组产业链」链内节点降 1 档，<b>链评级 领先 → 较强</b>；灵巧手链不变。</p>
+
+<h3>6.3 决策：主体进场</h3>
+<p>23 个主体：事件主体 1（良质关节）、替代供给方 5、下游使用方 16、政府 1。</p>
+<table>
+<tr><th style="width:10%">期</th><th>谁</th><th>动作（R-D3 依据）</th><th>效果（R-A 计算）</th></tr>
+<tr><td>T0</td><td>良质关节（事件主体）</td><td>上报（R-D3：t = 0 上报）</td><td>上报数 1</td></tr>
+<tr><td>T0</td><td>中大力德、来福谐波、环动、恒丰泰、双环嘉兴</td><td>扩产（冲击源强度 &gt; 0）</td><td>T3 起在冲击源合计补缺口 0.39（0.121 + 0.091 + 0.091 + 0.055 + 0.036）</td></tr>
+<tr><td>T2</td><td>一级下游 7 家（宇树、云深处、英孚、斯菱……）</td><td>动用库存（冲击到达，有库存）</td><td>只缓冲本企业，不改环节冲击</td></tr>
+<tr><td>T3</td><td>同上 7 家</td><td>上报（剩余期 0 &lt; 切换时滞，切换来不及）</td><td>上报数 8</td></tr>
+<tr><td>T3</td><td>省级产业主管部门</td><td>保供协调（上报 ≥ 2）</td><td>T4 起全部受影响边可替代度 +0.15</td></tr>
+<tr><td>T6—T7</td><td>二级下游整机 4 家</td><td>动用库存 → 上报</td><td>同上</td></tr>
+</table>
+<p><b>Q3 答案：</b>累计冲击 3.78 → 3.19，<b>主体行动压下 15.6%</b>。没有一家下游选择切换供应商——事件只说停三个月，到冲击抵达时剩余期已短于切换时滞。</p>
+<p><b>Q4 答案：</b>6 个动作「生效时冲击已结束」——5 家扩产在 T3 生效、政府协调在 T4 生效，而停产只到 T2（T3 起是复产爬坡）。<b>结论：对一次 3 个月的停产，省内产能接续来得太晚，主要靠下游库存硬扛；扩产与协调真正起作用的是复产爬坡期和余波期。</b>这是装备处需要知道的：若停产延长到 6 个月以上，同样的动作会在停产期内生效，效果显著提高——在工作室把持续期改成 6 即可验证。</p>
+
+<h3>6.4 项目：宁波的问题</h3>
+<p>宁波市科技局的问题：在「精密磨削与减速器加工设备」（链内节点 1，现状「薄弱」）上一个硬齿面磨削装备项目（参照路线图 P0894，新建·制造，宁波），下次再停产能不能扛住？</p>
+<p>按 R-A6：新建 18 期建成 + 6 期爬坡；压力测试冲击默认在项目建成后发生。这个项目对<b>本次</b>停产没有作用（R-D5 判「来不及」）；对下一次，它在装备通道上提升可替代度——但装备通道传导权重只有 0.4（R-A3），所以它对「当期产出」的保护有限，主要价值在链位势（薄弱节点补强）。这类判断正是规则显式化之后才能说清楚的。</p>
+
+<!-- ======================================================= 7 -->
+<h2 id="s7">7　边界、未校准项与下一步</h2>
+
+<h3>7.1 当前规则的已知局限</h3>
+<table>
+<tr><th style="width:26%">局限</th><th>影响</th><th style="width:28%">对标差距</th></tr>
+<tr><td>全部系数为设定（H），未校准</td><td>数值只能用于比较方案、排序环节，不能当作绝对预测</td><td>决策机有 PolyBench 测评</td></tr>
+<tr><td>单一确定性路径，没有概率</td><td>不能回答「有多大可能掉档」</td><td>决策机多分支 + 概率</td></tr>
+<tr><td>主体是规则响应，不是博弈</td><td>没有「替代方抢单涨价」「下游囤货」等策略互动</td><td>决策机博弈求解</td></tr>
+<tr><td>推断供应关系 2102 条未经平台确认</td><td>空白板块的结论可信度低一级</td><td>—</td></tr>
+<tr><td>没有复盘</td><td>无法知道推演准不准，参数无法学习</td><td>决策机复盘；Palantir 决策学习</td></tr>
+<tr><td>状态不折算产值</td><td>不能回答「损失多少钱」</td><td>—</td></tr>
+</table>
+
+<div class="note"><b>写规则时修掉的一个问题：</b>按 R-O2.6 核对案例时发现，事件起点没有把事件主体传进推演，导致良质关节被当成「受影响的下游使用方」进场（动用库存、上报），而不是「事件主体」。已修正：事件主体从中枢事件带入情景参数，在冲击源环节以事件主体角色进场、不计入替代供给方与受影响企业。修正后累计冲击与主体效果不变（良质本身不改网链），但角色与动作对了。</div>
+
+<h3>7.2 下一步（按 OODA 闭环补齐）</h3>
+<table>
+<tr><th style="width:8%">序</th><th style="width:28%">工作</th><th>做什么</th><th style="width:16%">补哪一环</th></tr>
+<tr><td>1</td><td><b>推演复盘</b></td><td>每次推演对 Q1/Q2 给出可核验的预判（如「第 2—4 个月一体化关节环节省内企业出现交付延迟报道」）；到期后由监测动态自动比对，给命中评级。复用监测侧「假设账本」的预测—验证机制。</td><td>Act → Observe 闭环</td></tr>
+<tr><td>2</td><td><b>参数分布与多分支</b></td><td>对强度、持续期、库存、替代到位期给区间而非点值；蒙特卡洛 N 次，输出累计冲击与链降档的分布、「掉档概率」。</td><td>Orient 的不确定性</td></tr>
+<tr><td>3</td><td><b>校准</b></td><td>用历史事件（如 2021 年芯片短缺、2022 年上海封控物流中断）回测：对照真实交付延迟与恢复时间，校准通道库存与替代到位期。</td><td>Orient 的心智模型</td></tr>
+<tr><td>4</td><td><b>主体策略互动</b></td><td>替代方扩产后的份额再分配；下游提前备货（牛鞭）；政府在多个受冲击链间分配有限资源。</td><td>Decide</td></tr>
+<tr><td>5</td><td><b>决策回写到方案库</b></td><td>用户在推演中确认的干预组合可「保存为方案」，进入方案库，作为后续推演的起点与对照（Palantir：决策进入共享世界）。</td><td>Act → 组织记忆</td></tr>
+</table>
+
+<!-- ======================================================= 8 -->
+<h2 id="s8">8　附：术语、参数总表、代码位置</h2>
+
+<h3>8.1 术语</h3>
+<table>
+<tr><th style="width:20%">术语</th><th>定义</th></tr>
+<tr><td>环节</td><td>平台 L4 产品节点，推演单元</td></tr>
+<tr><td>锚点 / 冲击源</td><td>冲击最初施加的环节</td></tr>
+<tr><td>情景 / 预设</td><td>方向 + 形态 + 机制开关与系数的组合；11 种</td></tr>
+<tr><td>冲击强度</td><td>本期供给缺口占正常供给的比例，0—1</td></tr>
+<tr><td>累计冲击</td><td>Σ 期 强度，主指标</td></tr>
+<tr><td>干预原语</td><td>shock / sub / cover</td></tr>
+<tr><td>反事实</td><td>同一情景下去掉某组干预的对照分叉</td></tr>
+<tr><td>链位势</td><td>路线图链的评级（缺位 / 薄弱 / 一般 / 较强 / 领先）与 2030 达标概率</td></tr>
+<tr><td>假设区</td><td>本体中枢中存放推演结论的区域，只引用事实区，不修改</td></tr>
+</table>
+
+<h3>8.2 参数总表（全部未校准，知识状态 H）</h3>
+<table>
+<tr><th>参数</th><th>值</th><th>规则</th><th>代码</th></tr>
+<tr><td>每跳衰减 α</td><td>0.78</td><td>R-A3</td><td rowspan="5"><code>hub/sim/rules_v2.py</code></td></tr>
+<tr><td>影响阈值 θ</td><td>0.05</td><td>R-A3, R-A7</td></tr>
+<tr><td>库存回补</td><td>0.25 月/期</td><td>R-A3</td></tr>
+<tr><td>复产爬坡</td><td>50% → 25%</td><td>R-A1</td></tr>
+<tr><td>通道权重 / 库存 / 替代期</td><td>见 R-A3 表</td><td>R-A3</td></tr>
+<tr><td>预设系数</td><td>见 R-O2.2 表</td><td>R-O2.2</td><td><code>rules_v2.PRESETS</code></td></tr>
+<tr><td>切换供应商 sub</td><td>0.30 × 份额</td><td>R-D1</td><td rowspan="5"><code>agents/swarm/rules.py</code></td></tr>
+<tr><td>扩产爬坡 / 补缺比 / 上限</td><td>3 期 / 0.5 / 0.15</td><td>R-A5</td></tr>
+<tr><td>政府协调 sub / 时滞</td><td>0.15 / 1</td><td>R-D1</td></tr>
+<tr><td>政府政策 sub / 时滞</td><td>0.20 / 9</td><td>R-D1</td></tr>
+<tr><td>政府介入触发</td><td>上报 ≥ 2</td><td>R-D3</td></tr>
+<tr><td>项目建设期 / 爬坡 / 作用系数</td><td>见 R-A6 表</td><td>R-A6</td><td><code>hub/project.py</code></td></tr>
+<tr><td>链内节点降档</td><td>≥0.6 降 2；≥0.3 降 1</td><td>R-A9</td><td><code>hub/sim/rules.py</code></td></tr>
+</table>
+
+<h3>8.3 代码位置</h3>
+<table>
+<tr><th style="width:18%">OODA</th><th>模块</th></tr>
+<tr><td>观察</td><td><code>wlp/hub/events.py</code>（准入）· <code>wlp/agents/monitor/</code>（监测）· <code>wlp/hub/run.py · start</code></td></tr>
+<tr><td>判断</td><td><code>wlp/hub/scenario.py</code>（事件→情景）· <code>wlp/hub/sim/rules_v2.py</code>（预设与规则卡）· <code>wlp/hub/run.py · locate / reach</code> · <code>wlp/hub/sim/network.py</code>（子图）· <code>wlp/agents/swarm/env.py</code>（主体）</td></tr>
+<tr><td>决策</td><td><code>wlp/agents/swarm/runner.py · rule_policy</code> · <code>wlp/hub/run.py · attach_swarm / intervene</code> · <code>wlp/hub/project.py</code></td></tr>
+<tr><td>行动</td><td><code>wlp/hub/sim/loop.py</code>（内核 Conduction2、LiveNet、run）</td></tr>
+<tr><td>输出与治理</td><td><code>wlp/hub/run.py · _shape / report / facts / staleness</code> · <code>wlp/hub/plan.py</code>（链位势）· <code>wlp/hub/store.py</code>（分区守卫）</td></tr>
+<tr><td>测试</td><td><code>tests/test_run.py</code>（v1 等价性）· <code>tests/e2e_run2.cjs</code>（规则预设、可传导诊断、项目）</td></tr>
+</table>
+
+<h3>8.4 参考</h3>
+<ul style="font-size:13.5px">
+<li>MiroFish：github.com/666ghj/MiroFish（AGPL-3.0），<code>backend/app/services/simulation_config_generator.py</code>、<code>backend/scripts/run_twitter_simulation.py</code></li>
+<li>中科闻歌：《中科闻歌重磅发布通用决策大模型 Decitron 决策机》（2026-06-05）；《AI 都这么聪明了，为什么我们还需要"决策机"？》（2026-07-06）；《决策机 Decitron 功能上新，推演结果可复盘》（2026-11-21）；WAIC 2026 决策 AI 产品体系发布（2026-09-10），均见 wenge.com</li>
+<li>Palantir：<i>Why create an Ontology?</i>；<i>What is an operational application?</i>；<i>Action types</i>；<i>Workshop Scenarios</i>，均见 palantir.com/docs/foundry</li>
+<li>Boyd, J. R. <i>The Essence of Winning and Losing</i>（1995 简报）：OODA 回路与 Orientation 的「隐式引导与控制」</li>
+</ul>
+</main></body></html>

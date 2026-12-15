@@ -178,9 +178,10 @@ class Runs:
                     loc['ready'] = not loc['blocking']
                     loc['defaults'] = filled
                     loc['warnings'] = list(loc.get('warnings') or []) + [f"原文没有给出{'、'.join(x.split(' ')[0] for x in filled)}，按「{P0['label']}」预设取 {'、'.join(filled)}（我方设定，可在下方调整）"]
+            loc['subject'] = ev.get('subject')
             if loc['anchor'] and loc['engine']:
                 spec = dict(target=loc['anchor'], engine=loc['engine'], severity=loc['magnitude'], duration=loc['duration'], polarity=loc['polarity'],
-                            periods=max(int(loc['duration'] or 6) + 10, 14), sustain=True, rules='v2', preset=loc['preset'])
+                            periods=max(int(loc['duration'] or 6) + 10, 14), sustain=True, rules='v2', preset=loc['preset'], subject=ev.get('subject'))
         elif o['kind'] == 'hypothesis':
             if override:
                 o = dict(o, **{k: v for k, v in override.items() if k in ('concept', 'preset', 'magnitude', 'duration')})
@@ -457,7 +458,7 @@ class Runs:
     def _exposure(self, W, out: dict, spec: dict, mag: float) -> list:
         """内核 hits → 旧接口（advise.local_exposure）需要的形状，复用「省内谁受影响」的既有口径"""
         hits = [dict(concept=h['id'], peak=h['peak'], first_period=h['firstAt']) for h in out['hits']]
-        return AD.local_exposure(W, hits, spec.get('target'), mag, None)
+        return AD.local_exposure(W, hits, spec.get('target'), mag, spec.get('subject'))
 
     def _plan_eval(self, no: int, project_ids: list | None, shock: dict) -> dict:
         """链位势：链 + 选定项目 + 冲击降档（同一策划引擎口径），返回 2030 达标与逐年轨迹"""
@@ -671,9 +672,9 @@ class Runs:
         res0 = r['result']
         outcome = dict(id=r['id'], digest=r.get('digest'),
                        request=dict(concept=spec['target'], engine=spec['engine'], magnitude=float(spec.get('severity') or 0),
-                                    duration=int(spec.get('duration') or 0), polarity=int(spec.get('polarity') or -1), subject=r['origin'].get('subject')),
+                                    duration=int(spec.get('duration') or 0), polarity=int(spec.get('polarity') or -1), subject=spec.get('subject') or r['origin'].get('subject')),
                        result=dict(hits=[dict(concept=h['id'], peak=h['peak'], first_period=h['first']) for h in res0['hits']], local_exposure=res0['exposure']))
-        env = EN.build(self.p.W, outcome, r['origin'].get('subject'))
+        env = EN.build(self.p.W, outcome, spec.get('subject') or r['origin'].get('subject'))
         agents = env['agents']
         mem = {a['id']: {} for a in agents}
         dur = int(spec.get('duration') or 0)
