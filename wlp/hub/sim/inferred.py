@@ -56,7 +56,7 @@ def load(W) -> list:
     """读推断边并换算成依赖关系行（与 W.dependencies 同形状）；只保留两端都在「仍然整块空白」板块里的边"""
     if not FILE.exists():
         return []
-    doc = json.loads(FILE.read_text())
+    doc = json.loads(FILE.read_text(encoding='utf-8'))
     iso = isolated_groups(W)
     ok = {c for v in iso.values() for c in v}
     rows = []
@@ -89,7 +89,7 @@ PROMPT = """你是产业链分析师。下面是一个产业板块内的全部�
 def generate(W, llm, groups: list | None = None, log=print) -> dict:
     """对整块空白的板块逐个让模型判断供应关系；结果校验后写文件（已有板块的结果保留，只补缺的）"""
     iso = isolated_groups(W)
-    doc = json.loads(FILE.read_text()) if FILE.exists() else dict(kind='wlp.inferred_edges', model=None, groups={}, edges=[])
+    doc = json.loads(FILE.read_text(encoding='utf-8')) if FILE.exists() else dict(kind='wlp.inferred_edges', model=None, groups={}, edges=[])
     done = set(doc.get('groups', {}))
     todo = [g for g in (groups or sorted(iso)) if g in iso and (groups or g not in done or not doc['groups'][g]['edges'])]
     import concurrent.futures as cf
@@ -122,5 +122,5 @@ def generate(W, llm, groups: list | None = None, log=print) -> dict:
             doc['groups'][g] = dict(name=name, edges=len(es), nodes=len(iso[g]))
             doc['model'] = model
             log(f'  {g} {name}：{len(es)} 条')
-            FILE.write_text(json.dumps(doc, ensure_ascii=False, indent=0))
+            FILE.write_text(json.dumps(doc, ensure_ascii=False, indent=0), encoding='utf-8')
     return dict(groups=len(doc['groups']), edges=len(doc['edges']))
